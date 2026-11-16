@@ -36,4 +36,31 @@ const aiLimiter = rateLimit({
     legacyHeaders: false
 });
 
-module.exports = { authLimiter, uploadLimiter, securityLimiter, aiLimiter };
+const oauthLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 40,
+    keyGenerator: (req) => `${String(req.body && req.body.username || '').toLowerCase()}:${req.ip}`,
+    message: { error: 'Слишком много попыток. Попробуйте позже.' },
+    standardHeaders: true,
+    legacyHeaders: false
+});
+
+const oauthCodeLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 40,
+    keyGenerator: (req) => `${String(req.body && req.body.challenge || '').slice(0, 24)}:${req.ip}`,
+    message: { error: 'Слишком много попыток. Попробуйте позже.' },
+    standardHeaders: true,
+    legacyHeaders: false
+});
+
+const oauthTokenLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 300,
+    keyGenerator: (req) => req.ip,
+    message: { error: 'Слишком много запросов. Попробуйте позже.' },
+    standardHeaders: true,
+    legacyHeaders: false
+});
+
+module.exports = { authLimiter, uploadLimiter, securityLimiter, aiLimiter, oauthLimiter, oauthCodeLimiter, oauthTokenLimiter };

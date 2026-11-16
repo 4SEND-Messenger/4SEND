@@ -106,7 +106,11 @@ const serverTranslations = {
     'Файл слишком большой. Лимит 25 МБ': { ru: 'Файл слишком большой. Лимит 25 МБ', en: 'File too large. Limit 25 MB' },
     'Ошибка загрузки файла': { ru: 'Ошибка загрузки файла', en: 'File upload error' },
     'Недопустимый формат файла': { ru: 'Недопустимый формат файла', en: 'Invalid file format' },
-    'Не удалось загрузить ни один файл': { ru: 'Не удалось загрузить ни один файл', en: 'Failed to upload any files' }
+    'Не удалось загрузить ни один файл': { ru: 'Не удалось загрузить ни один файл', en: 'Failed to upload any files' },
+    'Код для входа': { ru: 'Код для входа', en: 'Sign-in code' },
+    'Код входа:': { ru: 'Код входа:', en: 'Sign-in code:' },
+    'Код действует 10 минут. Никому его не сообщайте.': { ru: 'Код действует 10 минут. Никому его не сообщайте.', en: 'The code is valid for 10 minutes. Do not share it.' },
+    'Если это были не вы, смените пароль.': { ru: 'Если это были не вы, смените пароль.', en: 'If this was not you, change your password.' }
 };
 
 const st = (key, lang) => {

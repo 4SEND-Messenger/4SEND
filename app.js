@@ -76,14 +76,19 @@ app.use('/', require('./routes/link'));
 app.use('/', require('./routes/push'));
 app.use('/', require('./routes/account'));
 app.use('/', require('./routes/sessions'));
+app.use('/', require('./routes/oauth'));
+app.use('/', require('./routes/oauthApps'));
 app.use('/', require('./routes/ai'));
 app.use('/', require('./routes/firebase'));
 app.use('/', require('./routes/keys'));
 app.use('/', require('./routes/reports'));
 
-const API_PREFIXES = ['/auth', '/api', '/upload', '/history', '/chats-extended', '/socket.io', '/languages', '/fonts'];
+const API_PREFIXES = ['/auth', '/api', '/upload', '/history', '/chats-extended', '/socket.io', '/languages', '/fonts', '/oauth'];
 
 app.get('*', (req, res) => {
+    if (req.path === '/oauth/authorize' || req.path === '/oauth/authorize/') {
+        return res.sendFile(path.join(__dirname, 'public', 'index.html'));
+    }
     if (API_PREFIXES.some(p => req.path.startsWith(p))) {
         return res.status(404).send('Not found');
     }

@@ -8,18 +8,120 @@ const Pin = require('../models/Pin');
 const Reaction = require('../models/Reaction');
 const { MAX_SESSIONS } = require('../constants/allowed');
 const { extractCloudinaryId } = require('../utils/file');
+const { hashToken } = require('../utils/oauth');
+const OAuthToken = require('../models/OAuthToken');
+const OAuthRequest = require('../models/OAuthRequest');
+const OAuthCode = require('../models/OAuthCode');
 const cloudinary = require('../config/cloudinary');
+
+const trimSessions = async (user) => {
+    if (user.sessions.length < MAX_SESSIONS) return null;
+    user.sessions.sort((a, b) => new Date(a.lastActive) - new Date(b.lastActive));
+    const removed = user.sessions.shift();
+    if (removed && removed.sessionId) {
+        await OAuthToken.deleteOne({ sessionId: removed.sessionId }).catch(() => {});
+    }
+    return removed;
+};
 
 const addSession = async (username, token, device, ip) => {
     try {
         const user = await User.findOne({ username });
         if (!user) return;
-        if (user.sessions.length >= MAX_SESSIONS) {
-            user.sessions.sort((a, b) => new Date(a.lastActive) - new Date(b.lastActive));
-            user.sessions.shift();
-        }
-        user.sessions.push({ token, device, ip, lastActive: new Date() });
+        await trimSessions(user);
+        user.sessions.push({ token, device, ip, lastActive: new Date(), kind: 'messenger' });
         await user.save();
+    } catch {}
+};
+
+const addOAuthSession = async ({ username, token, sessionId, device, ip, clientId, clientName, scopes }) => {
+    try {
+        const user = await User.findOne({ username });
+        if (!user) return false;
+        const removed = await trimSessions(user);
+        user.sessions.push({
+            token,
+            sessionId,
+            device,
+            ip,
+            lastActive: new Date(),
+            kind: 'oauth',
+            clientId,
+            clientName,
+            scopes
+        });
+        await user.save();
+        if (removed) {
+            const { kickSessions } = require('../socket/kick');
+            kickSessions(username, value => value === removed.token);
+        }
+        return true;
+    } catch {
+        return false;
+    }
+};
+
+const rotateOAuthSession = async (username, sessionId, token) => {
+    try {
+        const result = await User.updateOne(
+            { username, 'sessions.sessionId': sessionId },
+            { $set: { 'sessions.$.token': token, 'sessions.$.lastActive': new Date() } }
+        );
+        return result.modifiedCount > 0;
+    } catch {
+        return false;
+    }
+};
+
+const revokeOAuthSession = async (username, sessionId) => {
+    try {
+        await User.updateOne({ username }, { $pull: { sessions: { sessionId } } });
+        await OAuthToken.deleteMany({ username, sessionId });
+    } catch {}
+};
+
+const revokeOAuthToken = async (username, token) => {
+    try {
+        const user = await User.findOne({ username, 'sessions.token': token }).lean();
+        const session = user && user.sessions.find(item => item.token === token);
+        await User.updateOne({ username }, { $pull: { sessions: { token } } });
+        if (session && session.sessionId) {
+            await OAuthToken.deleteMany({ username, sessionId: session.sessionId });
+        } else {
+            await OAuthToken.deleteOne({ accessTokenHash: hashToken(token) });
+        }
+    } catch {}
+};
+
+const revokeOAuthTokens = async (username, clientId = null) => {
+    try {
+        const query = { username };
+        if (clientId) query.clientId = clientId;
+        const user = await User.findOne({ username }).lean();
+        const sessions = user ? user.sessions.filter(item => item.kind === 'oauth' && (!clientId || item.clientId === clientId)) : [];
+        if (sessions.length > 0) {
+            const sessionIds = sessions.map(item => item.sessionId).filter(Boolean);
+            await User.updateOne({ username }, { $pull: { sessions: { kind: 'oauth', ...(clientId ? { clientId } : {}) } } });
+            if (sessionIds.length > 0) await OAuthToken.deleteMany({ username, sessionId: { $in: sessionIds } });
+        }
+        await OAuthToken.deleteMany(query);
+    } catch {}
+};
+
+const revokeOAuthAppSessions = async (clientId) => {
+    try {
+        const users = await User.find({ 'sessions.clientId': clientId }).select('username sessions').lean();
+        const { kickSessions } = require('../socket/kick');
+        for (const user of users) {
+            const tokens = new Set(user.sessions.filter(item => item.clientId === clientId).map(item => item.token));
+            await User.updateOne({ username: user.username }, { $pull: { sessions: { clientId } } });
+            kickSessions(user.username, token => tokens.has(token));
+        }
+        await Promise.all([
+            OAuthToken.deleteMany({ clientId }),
+            OAuthCode.deleteMany({ clientId }),
+            OAuthRequest.deleteMany({ clientId })
+        ]);
     } catch {}
 };
 
@@ -69,6 +171,9 @@ const nukeUserAccount = async (username) => {
             Pin.deleteMany({ pinner_id: username }),
             Reaction.deleteMany({ user: username }),
             BlackList.deleteMany({ $or: [{ user_id: username }, { blocked_id: username }] }),
+            OAuthToken.deleteMany({ username }),
+            OAuthRequest.deleteMany({ username }),
+            OAuthCode.deleteMany({ username }),
             mongoose.connection.db.collection('sessions').deleteMany({ session: { $regex: '"username":"' + username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"' } }).catch(() => {})
         ]);
 
@@ -87,4 +192,13 @@ const nukeUserAccount = async (username) => {
     }
 };
 
-module.exports = { addSession, nukeUserAccount };
+module.exports = {
+    addSession,
+    addOAuthSession,
+    rotateOAuthSession,
+    revokeOAuthSession,
+    revokeOAuthToken,
+    revokeOAuthTokens,
+    revokeOAuthAppSessions,
+    nukeUserAccount
+};

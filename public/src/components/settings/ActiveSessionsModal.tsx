@@ -5,7 +5,12 @@ import ModalShell from './ModalShell';
 import styles from './ActiveSessionsModal.module.css';
 
 interface Session {
-  token: string;
+  token: string | null;
+  sessionId?: string | null;
+  kind?: string;
+  clientId?: string | null;
+  clientName?: string | null;
+  scopes?: string[];
   device: string;
   ip: string;
   lastActive: string;
@@ -55,6 +60,7 @@ export default function ActiveSessionsModal({ isOpen, onClose, onBack }: Props) 
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [revoking, setRevoking] = useState('');
 
   const fetchSessions = useCallback(async () => {
     try {
@@ -81,6 +87,21 @@ export default function ActiveSessionsModal({ isOpen, onClose, onBack }: Props) 
     } catch {}
   }, []);
 
+  const handleRevoke = useCallback(async (session: Session) => {
+    const key = session.sessionId || session.token || '';
+    if (!key) return;
+    setRevoking(key);
+    setError('');
+    try {
+      await api.post('/api/sessions/revoke', session.sessionId ? { sessionId: session.sessionId } : { token: session.token });
+      setSessions(prev => prev.filter(item => (item.sessionId || item.token) !== key));
+    } catch {
+      setError(t('Ошибка'));
+    } finally {
+      setRevoking('');
+    }
+  }, [t]);
+
   const hasOtherSessions = !loading && sessions.some(s => !s.isCurrent);
 
   return (
@@ -105,24 +126,42 @@ export default function ActiveSessionsModal({ isOpen, onClose, onBack }: Props) 
           <div className={styles.empty}>{t('Нет активных сессий')}</div>
         ) : (
           sessions.map((session) => {
-            const deviceName = parseDevice(session.device);
+            const isOAuth = session.kind === 'oauth';
+            const key = session.sessionId || `${session.device}_${session.lastActive}`;
+            const deviceName = isOAuth ? (session.clientName || session.device) : parseDevice(session.device);
             const { path: iconPath, color: iconColor } = getDeviceIconPath(session.device);
+            const scopeLabel = (session.scopes || []).map(scope => scope === 'profile' ? t('Профиль') : scope).join(', ');
             return (
               <div
-                key={`${session.device}_${session.lastActive}`}
+                key={key}
                 className={`${styles.sessionCard} ${session.isCurrent ? styles.currentCard : ''}`}
               >
-                <div className={styles.sessionIcon}>
-                  <svg viewBox="0 0 24 24" width="20" height="20" fill={iconColor}>
-                    <path d={iconPath} />
-                  </svg>
+                <div className={`${styles.sessionIcon} ${isOAuth ? styles.appIcon : ''}`}>
+                  {isOAuth ? (
+                    <span>{deviceName.slice(0, 1).toUpperCase()}</span>
+                  ) : (
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill={iconColor}>
+                      <path d={iconPath} />
+                    </svg>
+                  )}
                 </div>
                 <div className={styles.sessionInfo}>
                   <div className={styles.sessionDevice}>{deviceName}</div>
+                  {isOAuth && <div className={styles.oauthBadge}>{t('Стороннее приложение')}</div>}
+                  {isOAuth && scopeLabel && <div className={styles.sessionMeta}>{t('Доступ')}: {scopeLabel}</div>}
                   <div className={styles.sessionMeta}>IP: {session.ip}</div>
                   <div className={styles.sessionMeta}>{t('Активность')}: {formatDate(session.lastActive)}</div>
                   {session.isCurrent && <div className={styles.currentBadge}>{t('Текущий сеанс')}</div>}
                 </div>
+                {!session.isCurrent && (
+                  <button
+                    className={styles.revokeBtn}
+                    onClick={() => handleRevoke(session)}
+                    disabled={revoking === key}
+                  >
+                    {t('Завершить')}
+                  </button>
+                )}
               </div>
             );
           })

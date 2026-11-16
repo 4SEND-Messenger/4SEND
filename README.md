@@ -39,6 +39,17 @@ Every "secure" messenger asks for your phone number. But a phone number is your 
 
 All features are free. No subscription, no limits.
 
+### Sign in with 4SEND
+
+Other services can authenticate users through 4SEND without receiving their password. The integration uses OAuth 2.0 Authorization Code Flow with PKCE, a one-time code from the 4SEND system bot, and rotating refresh tokens.
+
+- The user enters their 4SEND credentials on the 4SEND page
+- A six-digit code arrives in System notifications
+- The third-party app appears in Active sessions with its name and requested scopes
+- The user can revoke the app session at any time
+
+Full integration guide: [docs/oauth.md](docs/oauth.md).
+
 ### Stack
 
 - **Backend:** Node.js, Express, Socket.IO, MongoDB, Mongoose
@@ -74,6 +85,7 @@ SESSION_SECRET=
 
 PORT=                  # default 7860
 NODE_ENV=
+PUBLIC_BASE_URL=       # public origin for OAuth discovery, e.g. https://4send-messenger.hf.space
 REPORT_RECIPIENT=      # username that receives bug reports
 
 CLOUDINARY_NAME=
@@ -123,6 +135,7 @@ Set all environment variables before starting. The server will throw on startup 
 │   └── package.json
 ├── config/ constants/ models/ routes/
 ├── services/ socket/ jobs/ middleware/ utils/
+├── docs/             # integration guides, including OAuth
 └── uploads/          # runtime user uploads (gitignored)
 ```
 
@@ -178,6 +191,17 @@ Key points: no IP storage, no connection logs, no contact sync, physical file de
 
 Весь функционал бесплатен. Без подписки, без ограничений.
 
+### Вход через 4SEND
+
+Другие сервисы могут аутентифицировать пользователей через 4SEND, не получая их пароль. Используется OAuth 2.0 Authorization Code Flow с PKCE, одноразовый код от системного бота 4SEND и вращающиеся refresh-токены.
+
+- Пользователь вводит логин и пароль 4SEND на странице 4SEND
+- Шестизначный код приходит в «Системные уведомления»
+- Стороннее приложение появляется в «Активных сессиях» с названием и запрошенными разрешениями
+- Пользователь может завершить сессию приложения в любой момент
+
+Полное руководство по интеграции: [docs/oauth.md](docs/oauth.md).
+
 ### Стек
 
 - **Бэкенд:** Node.js, Express, Socket.IO, MongoDB, Mongoose
@@ -213,6 +237,7 @@ SESSION_SECRET=
 
 PORT=                  # по умолчанию 7860
 NODE_ENV=
+PUBLIC_BASE_URL=       # публичный адрес для OAuth discovery, например https://4send-messenger.hf.space
 REPORT_RECIPIENT=      # логин, принимающий отчёты об ошибках
 
 CLOUDINARY_NAME=
@@ -262,6 +287,7 @@ npm run build        # результат в public/dist, отдаётся из 
 │   └── package.json
 ├── config/ constants/ models/ routes/
 ├── services/ socket/ jobs/ middleware/ utils/
+├── docs/             # руководства по интеграции, включая OAuth
 └── uploads/          # загрузки пользователей в рантайме (в .gitignore)
 ```
 

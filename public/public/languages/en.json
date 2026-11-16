@@ -1214,5 +1214,8 @@
   "Восстановление доступа к аккаунту выполняется по данным аккаунта. Если вы забыли ключ шифрования базы данных, восстановить данные невозможно, так как без ключа расшифровать их нельзя.": "Account access is recovered using your account data. If you have forgotten the database encryption key, recovery is impossible, because without the key the data cannot be decrypted.",
   "Откройте раздел «Данные и память» в настройках. В нём доступны очистка кэша и автоматическая очистка вложений.": "Open the \"Data and storage\" section in the settings. There you can clear the cache and enable automatic cleanup of attachments.",
   "Звук уведомлений настраивается в разделе «Настройки звука», а повтор уведомлений в разделе «Повтор уведомлений».": "Notification sound is configured in the \"Sound settings\" section, and notification repeat in the \"Notification repeat\" section.",
-  "Удаление аккаунта необратимо и не может быть отменено. Восстановить удалённые данные невозможно.": "Account deletion is irreversible and cannot be undone. Recovering deleted data is impossible."
+  "Удаление аккаунта необратимо и не может быть отменено. Восстановить удалённые данные невозможно.": "Account deletion is irreversible and cannot be undone. Recovering deleted data is impossible.",
+  "Стороннее приложение": "Third-party app",
+  "Доступ": "Access",
+  "Завершить сеанс": "End session"
 }

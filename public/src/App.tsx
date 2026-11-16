@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuthContext } from './context/AuthContext';
 import { useEffect, useRef, lazy, Suspense } from 'react';
 import AuthPage from './pages/AuthPage';
@@ -12,6 +12,7 @@ import { useEncryption } from './context/EncryptionContext';
 import EncryptionUnlockScreen from './components/settings/EncryptionUnlockScreen';
 
 const MessengerPage = lazy(() => import('./pages/MessengerPage'));
+const OAuthAuthorizePage = lazy(() => import('./pages/OAuthAuthorizePage'));
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const auth = useAuthContext();
@@ -37,6 +38,8 @@ export default function App() {
   const auth = useAuthContext();
   const { lockApp, pin } = useSettings();
   const { isEncrypted, isUnlocked } = useEncryption();
+  const location = useLocation();
+  const isOAuthPage = location.pathname === '/oauth/authorize';
   const hasLoadedRef = useRef(false);
   useUI();
 
@@ -72,11 +75,12 @@ export default function App() {
   return (
     <>
       <Toast />
-      {isEncrypted && !isUnlocked && <EncryptionUnlockScreen />}
-      {auth.isAuthenticated && <LoadingScreen />}
+      {isEncrypted && !isUnlocked && !isOAuthPage && <EncryptionUnlockScreen />}
+      {auth.isAuthenticated && !isOAuthPage && <LoadingScreen />}
       <Suspense fallback={null}>
         <Routes>
         <Route path="/auth" element={<PublicRoute><AuthPage /></PublicRoute>} />
+        <Route path="/oauth/authorize" element={<OAuthAuthorizePage />} />
         <Route path="/share" element={<ShareTarget />} />
         <Route path="/" element={<PrivateRoute><MessengerPage /></PrivateRoute>} />
         <Route path="/terms" element={<Navigate to="/terms.html" replace />} />

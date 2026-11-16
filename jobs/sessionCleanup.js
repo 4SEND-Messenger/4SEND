@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const OAuthToken = require('../models/OAuthToken');
 const { kickSessions } = require('../socket/kick');
 
 const startSessionCleanupJob = () => {
@@ -15,8 +16,12 @@ const startSessionCleanupJob = () => {
                 if (!expired.length) continue;
 
                 const expiredTokens = new Set(expired.map(s => s.token));
+                const expiredSessionIds = expired.map(s => s.sessionId).filter(Boolean);
                 const validSessions = u.sessions.filter(s => !expiredTokens.has(s.token));
                 await User.updateOne({ _id: u._id }, { $set: { sessions: validSessions } });
+                if (expiredSessionIds.length > 0) {
+                    await OAuthToken.deleteMany({ username: u.username, sessionId: { $in: expiredSessionIds } });
+                }
                 kickSessions(u.username, t => expiredTokens.has(t));
             }
         } catch (err) {

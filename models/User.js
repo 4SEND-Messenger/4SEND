@@ -17,7 +17,17 @@ const UserSchema = new mongoose.Schema({
     autoLogoutDays: { type: Number, default: 7 },
     archivePassword: { type: String, default: null },
     notificationRepeat: { type: Number, default: 5 },
-    sessions: [{ token: String, device: String, ip: String, lastActive: { type: Date, default: Date.now } }]
+    sessions: [{
+        token: String,
+        device: String,
+        ip: String,
+        lastActive: { type: Date, default: Date.now },
+        kind: { type: String, default: 'messenger' },
+        sessionId: { type: String, default: null },
+        clientId: { type: String, default: null },
+        clientName: { type: String, default: null },
+        scopes: { type: [String], default: [] }
+    }]
 }, { collection: 'users' });
 
 module.exports = mongoose.model('User', UserSchema);

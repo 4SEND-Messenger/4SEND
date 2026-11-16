@@ -130,6 +130,68 @@ const sendLoginNotification = async (username, device, ip, lang = 'ru') => {
     } catch (err) {}
 };
 
+const sendOAuthCode = async (username, appName, code, device, ip, lang = 'ru') => {
+    try {
+        const io = getIO();
+        const systemUser = '4send_system';
+        const app = String(appName || '4SEND').slice(0, 48);
+        const text = `${st('Код для входа', lang)} · ${app}\n\n${code}\n\n${st('Код действует 10 минут. Никому его не сообщайте.', lang)}\n${st('Если это были не вы, смените пароль.', lang)}\n\n${st('Устройство:', lang)} ${device}\n${st('IP-адрес:', lang)} ${ip}\n${st('Время:', lang)} ${new Date().toLocaleString(lang === 'en' ? 'en-US' : 'ru-RU')}`;
+        const hiddenText = obscure(text);
+        const dialogId = getDialogId(systemUser, username);
+
+        const newMsgDoc = await Message.create({
+            dialog_id: dialogId,
+            sender: systemUser,
+            receiver: username,
+            text: hiddenText,
+            is_read: false,
+            read_by: [systemUser],
+            timestamp: new Date()
+        });
+
+        await Dialog.findOneAndUpdate(
+            { dialog_id: dialogId },
+            {
+                $set: {
+                    participants: [systemUser, username],
+                    lastMessageText: hiddenText,
+                    lastSender: systemUser,
+                    lastMessageTimestamp: newMsgDoc.timestamp,
+                    lastIsAudio: false,
+                    lastIsMusic: false,
+                    lastIsVideoNote: false,
+                    lastFileUrl: null,
+                    lastFileName: null
+                },
+                $inc: { [`unreadCounts.${username}`]: 1 }
+            },
+            { upsert: true, new: true }
+        );
+
+        const msgData = {
+            id: newMsgDoc._id.toString(),
+            sender: systemUser,
+            receiver: username,
+            text,
+            timestamp: newMsgDoc.timestamp,
+            isVerified: true,
+            is_read: false,
+            displayName: st('Системные уведомления', lang)
+        };
+
+        if (io) {
+            io.to(username).emit('new_message', msgData);
+            io.to(username).emit('update_chat_list');
+        }
+
+        await sendPushNotification(username, {
+            notification: { title: `4SEND · ${app}`, body: `${st('Код входа:', lang)} ${code}` },
+            android: { notification: { channelId: '4send_channel', priority: 'high', sound: 'default', icon: '/ico.png' } },
+            webpush: { notification: { icon: '/ico.png', badge: '/ico.png' } }
+        });
+    } catch {}
+};
+
 const sendInternalNotification = async (text) => {
     try {
         const io = getIO();
@@ -198,4 +260,4 @@ const sendInternalNotification = async (text) => {
     } catch (err) {}
 };
 
-module.exports = { broadcastSystemAction, sendLoginNotification, sendInternalNotification };
+module.exports = { broadcastSystemAction, sendLoginNotification, sendOAuthCode, sendInternalNotification };

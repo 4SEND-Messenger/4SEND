@@ -111,6 +111,9 @@ router.post('/auth/logout', authenticateToken, async (req, res) => {
             { username: req.user.username },
             { $pull: { sessions: { token: req.token } } }
         );
+        const OAuthToken = require('../models/OAuthToken');
+        const { hashToken } = require('../utils/oauth');
+        await OAuthToken.deleteOne({ username: req.user.username, accessTokenHash: hashToken(req.token) });
         require('../socket/kick').kickSessions(req.user.username, t => t === req.token);
         res.json({ success: true });
     } catch {
@@ -205,6 +208,17 @@ router.post('/auth/profile-update', authenticateToken, async (req, res) => {
         const ip = getClientIp(req);
         await addSession(newUsername, newToken, device, ip);
         await User.updateOne({ username: newUsername }, { $pull: { sessions: { token: { $ne: newToken } } } });
+
+        if (newUsername !== oldUsername) {
+            const OAuthToken = require('../models/OAuthToken');
+            const OAuthRequest = require('../models/OAuthRequest');
+            const OAuthCode = require('../models/OAuthCode');
+            await Promise.all([
+                OAuthToken.deleteMany({ username: oldUsername }),
+                OAuthRequest.deleteMany({ username: oldUsername }),
+                OAuthCode.deleteMany({ username: oldUsername })
+            ]);
+        }
 
         const io = require('../socket/io').getIO();
         io.emit('user_updated', { oldUsername, newUsername, avatarUrl: finalAvatar, displayName: user.displayName });

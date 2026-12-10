@@ -35,7 +35,16 @@ const buildWsOrigin = () => {
     }
 };
 
-const buildCsp = () => {
+// Часть браузеров (старые Safari) не считает 'self' разрешением на WebSocket.
+// Поэтому адрес ws добавляем явно: из PUBLIC_BASE_URL или из самого запроса.
+const buildWsOriginFromRequest = (req) => {
+    const host = req.get('host');
+    if (!host) return '';
+    const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+    return `${secure ? 'wss' : 'ws'}://${host}`;
+};
+
+const buildCsp = (extraWsOrigin = '') => {
     const connectSrc = [
         "'self'",
         'https://res.cloudinary.com',
@@ -43,8 +52,9 @@ const buildCsp = () => {
         'https://fcmregistrations.googleapis.com',
         'https://firebaseinstallations.googleapis.com',
         'https://www.googleapis.com',
-        buildWsOrigin()
-    ].filter(Boolean).join(' ');
+        buildWsOrigin(),
+        extraWsOrigin
+    ].filter(Boolean).filter((v, i, arr) => arr.indexOf(v) === i).join(' ');
 
     return [
         "default-src 'self'",
@@ -63,7 +73,7 @@ const buildCsp = () => {
 };
 
 const cspMiddleware = (req, res, next) => {
-    res.setHeader('Content-Security-Policy', buildCsp());
+    res.setHeader('Content-Security-Policy', buildCsp(buildWsOriginFromRequest(req)));
     next();
 };
 

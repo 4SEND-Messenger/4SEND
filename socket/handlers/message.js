@@ -7,6 +7,7 @@ const { obscure } = require('../../utils/crypto');
 const { st, detectLang } = require('../../constants/translations');
 const { getIO } = require('../io');
 const { sendPushNotification } = require('../../services/push');
+const { isAllowedMediaUrl } = require('../../utils/file');
 const { handleHelpBotReply } = require('./help');
 
 const handleChatMessage = async (socket, data) => {
@@ -15,16 +16,29 @@ const handleChatMessage = async (socket, data) => {
         const r = data.receiver ? String(data.receiver).trim().toLowerCase() : null;
         if (!s || !r) return socket.emit('error_message', { text: st('Некорректные данные получателя.', detectLang(socket)), tempId: data.tempId || null });
 
-        const txt = data.text || '';
+        const txt = typeof data.text === 'string' ? data.text : '';
         if (txt.length > 1000) return socket.emit('error_message', { text: st("Превышен лимит символов (1000).", detectLang(socket)) });
 
-        let safeFileUrl = data.fileUrl || '';
-        if (safeFileUrl && !safeFileUrl.startsWith('http://') && !safeFileUrl.startsWith('https://') && safeFileUrl !== 'dummy') {
-            safeFileUrl = '';
-        }
-        data.fileUrl = safeFileUrl;
+        // Медиа только с разрешённого хоста и с ограничением размера списка.
+        const safeFileUrl = isAllowedMediaUrl(data.fileUrl) ? data.fileUrl.trim() : '';
+        const safeFileUrls = Array.isArray(data.fileUrls)
+            ? data.fileUrls.filter(isAllowedMediaUrl).map(u => u.trim()).slice(0, 10)
+            : [];
+        const safeFileName = typeof data.fileName === 'string' ? data.fileName.slice(0, 255) : null;
 
-        const hiddenText = data.is_encrypted ? (data.encrypted_text || txt) : obscure(txt);
+        // Клиент не может подменить служебные поля: isService, callType,
+        // callDuration, read_by. Раньше они уходили через ...data.
+        const encFields = data.is_encrypted === true ? {
+            is_encrypted: true,
+            encrypted_text: typeof data.encrypted_text === 'string' ? data.encrypted_text.slice(0, 8192) : null,
+            encrypted_ratchet_key: typeof data.encrypted_ratchet_key === 'string' ? data.encrypted_ratchet_key.slice(0, 2048) : null,
+            encrypted_nonce: typeof data.encrypted_nonce === 'string' ? data.encrypted_nonce.slice(0, 256) : null,
+            encrypted_ratchet_index: Number.isInteger(data.encrypted_ratchet_index) ? data.encrypted_ratchet_index : null
+        } : {};
+        const safeReplyTo = typeof data.reply_to === 'string' ? data.reply_to.slice(0, 300) : null;
+        const safeTempId = typeof data.tempId === 'string' ? data.tempId.slice(0, 100) : null;
+
+        const hiddenText = data.is_encrypted === true ? (encFields.encrypted_text || obscure(txt)) : obscure(txt);
 
         let chatAutoDeleteTimer = 0;
         if (r.startsWith('room_')) {
@@ -61,18 +75,18 @@ const handleChatMessage = async (socket, data) => {
             if (room.type === 'channel' && room.owner !== s) return socket.emit('error_message', { text: st("Только создатель может писать в канал.", detectLang(socket)) });
 
             const newMsgDoc = await Message.create({
-                sender: s, receiver: r, text: hiddenText, fileUrl: data.fileUrl || '',
-                fileUrls: data.fileUrls || [],
-                fileName: data.fileName || null,
-                isAudio: data.isAudio || false, isMusic: data.isMusic || false, isVideoNote: data.isVideoNote || false,
-                is_encrypted: data.is_encrypted || false,
-                encrypted_text: data.is_encrypted ? data.encrypted_text : undefined,
-                encrypted_ratchet_key: data.is_encrypted ? data.encrypted_ratchet_key : undefined,
-                encrypted_nonce: data.is_encrypted ? data.encrypted_nonce : undefined,
-                encrypted_ratchet_index: data.is_encrypted ? data.encrypted_ratchet_index : undefined,
-                reply_to: data.reply_to || null, reply_to_id: safeReplyId,
+                sender: s, receiver: r, text: hiddenText, fileUrl: safeFileUrl,
+                fileUrls: safeFileUrls,
+                fileName: safeFileName,
+                isAudio: data.isAudio === true, isMusic: data.isMusic === true, isVideoNote: data.isVideoNote === true,
+                is_encrypted: encFields.is_encrypted === true,
+                encrypted_text: encFields.encrypted_text,
+                encrypted_ratchet_key: encFields.encrypted_ratchet_key,
+                encrypted_nonce: encFields.encrypted_nonce,
+                encrypted_ratchet_index: encFields.encrypted_ratchet_index,
+                reply_to: safeReplyTo, reply_to_id: safeReplyId,
                 expires_at: expiryDate, is_read: false, read_by: [s],
-                tempId: data.tempId || null,
+                tempId: safeTempId,
                 timestamp: new Date()
             });
 
@@ -80,16 +94,11 @@ const handleChatMessage = async (socket, data) => {
 
             const senderUser = await User.findOne({ username: s }).lean();
             const finalData = {
-                ...data, id: newMsgDoc._id.toString(), sender: s, receiver: r, text: data.is_encrypted ? '' : txt,
-                fileUrl: newMsgDoc.fileUrl, fileUrls: newMsgDoc.fileUrls, isAudio: newMsgDoc.isAudio, isMusic: newMsgDoc.isMusic, isVideoNote: newMsgDoc.isVideoNote,
-                ...(data.is_encrypted ? {
-                    is_encrypted: true,
-                    encrypted_text: data.encrypted_text,
-                    encrypted_ratchet_key: data.encrypted_ratchet_key,
-                    encrypted_nonce: data.encrypted_nonce,
-                    encrypted_ratchet_index: data.encrypted_ratchet_index,
-                } : {}),
-                reply_to_id: safeReplyId, timestamp: newMsgDoc.timestamp, isVerified: senderUser?.isVerified || false,
+                id: newMsgDoc._id.toString(), sender: s, receiver: r, text: data.is_encrypted === true ? '' : txt,
+                fileUrl: newMsgDoc.fileUrl, fileUrls: newMsgDoc.fileUrls, fileName: newMsgDoc.fileName,
+                isAudio: newMsgDoc.isAudio, isMusic: newMsgDoc.isMusic, isVideoNote: newMsgDoc.isVideoNote,
+                ...encFields,
+                tempId: safeTempId, reply_to_id: safeReplyId, timestamp: newMsgDoc.timestamp, isVerified: senderUser?.isVerified || false,
                 expires_at: newMsgDoc.expires_at, senderAvatar: senderUser?.avatar || null, is_read: false,
                 displayName: senderUser?.displayName || s
             };
@@ -131,18 +140,18 @@ const handleChatMessage = async (socket, data) => {
 
         const newMsgDoc = await Message.create({
             dialog_id: dialogId,
-            sender: s, receiver: r, text: hiddenText, fileUrl: data.fileUrl || '',
-            fileUrls: data.fileUrls || [],
-            fileName: data.fileName || null,
-            isAudio: data.isAudio || false, isMusic: data.isMusic || false, isVideoNote: data.isVideoNote || false,
-            is_encrypted: data.is_encrypted || false,
-            encrypted_text: data.is_encrypted ? data.encrypted_text : undefined,
-            encrypted_ratchet_key: data.is_encrypted ? data.encrypted_ratchet_key : undefined,
-            encrypted_nonce: data.is_encrypted ? data.encrypted_nonce : undefined,
-            encrypted_ratchet_index: data.is_encrypted ? data.encrypted_ratchet_index : undefined,
-            reply_to: data.reply_to || null, reply_to_id: safeReplyId,
+            sender: s, receiver: r, text: hiddenText, fileUrl: safeFileUrl,
+            fileUrls: safeFileUrls,
+            fileName: safeFileName,
+            isAudio: data.isAudio === true, isMusic: data.isMusic === true, isVideoNote: data.isVideoNote === true,
+            is_encrypted: encFields.is_encrypted === true,
+            encrypted_text: encFields.encrypted_text,
+            encrypted_ratchet_key: encFields.encrypted_ratchet_key,
+            encrypted_nonce: encFields.encrypted_nonce,
+            encrypted_ratchet_index: encFields.encrypted_ratchet_index,
+            reply_to: safeReplyTo, reply_to_id: safeReplyId,
             expires_at: expiryDate, is_read: false, read_by: [s],
-            tempId: data.tempId || null,
+            tempId: safeTempId,
             timestamp: new Date()
         });
 
@@ -151,7 +160,7 @@ const handleChatMessage = async (socket, data) => {
             {
                 $set: {
                     participants: [s, r],
-                    lastMessageText: data.is_encrypted ? '🔒' : hiddenText,
+                    lastMessageText: data.is_encrypted === true ? '🔒' : hiddenText,
                     lastSender: s,
                     lastMessageTimestamp: newMsgDoc.timestamp,
                     lastIsAudio: newMsgDoc.isAudio,
@@ -168,16 +177,11 @@ const handleChatMessage = async (socket, data) => {
 
         const senderUser = await User.findOne({ username: s }).lean();
         const finalData = {
-            ...data, id: newMsgDoc._id.toString(), sender: s, receiver: r, text: data.is_encrypted ? '' : txt,
-            fileUrl: newMsgDoc.fileUrl, fileUrls: newMsgDoc.fileUrls, isAudio: newMsgDoc.isAudio, isMusic: newMsgDoc.isMusic, isVideoNote: newMsgDoc.isVideoNote,
-            ...(data.is_encrypted ? {
-                is_encrypted: true,
-                encrypted_text: data.encrypted_text,
-                encrypted_ratchet_key: data.encrypted_ratchet_key,
-                encrypted_nonce: data.encrypted_nonce,
-                encrypted_ratchet_index: data.encrypted_ratchet_index,
-            } : {}),
-            reply_to_id: safeReplyId, timestamp: newMsgDoc.timestamp, isVerified: senderUser?.isVerified || false,
+            id: newMsgDoc._id.toString(), sender: s, receiver: r, text: data.is_encrypted === true ? '' : txt,
+            fileUrl: newMsgDoc.fileUrl, fileUrls: newMsgDoc.fileUrls, fileName: newMsgDoc.fileName,
+            isAudio: newMsgDoc.isAudio, isMusic: newMsgDoc.isMusic, isVideoNote: newMsgDoc.isVideoNote,
+            ...encFields,
+            tempId: safeTempId, reply_to_id: safeReplyId, timestamp: newMsgDoc.timestamp, isVerified: senderUser?.isVerified || false,
             expires_at: newMsgDoc.expires_at, senderAvatar: senderUser?.avatar || null, is_read: false,
             displayName: senderUser?.displayName || s
         };
@@ -203,21 +207,21 @@ const handleChatMessage = async (socket, data) => {
 
         const targetUser = await User.findOne({ username: r }).lean();
         if (targetUser?.pushToken && s !== r) {
-            let pushBody = data.is_encrypted ? st('🔒 Зашифрованное сообщение', detectLang(socket)) : txt;
-            if (!data.is_encrypted && (data.fileUrl || (data.fileUrls && data.fileUrls.length > 0))) {
+            let pushBody = data.is_encrypted === true ? st('🔒 Зашифрованное сообщение', detectLang(socket)) : txt;
+            if (data.is_encrypted !== true && (safeFileUrl || safeFileUrls.length > 0)) {
                 let mediaType = st("📁 Файл", detectLang(socket));
-                if (data.isVideoNote) mediaType = st("📹 Видеосообщение", detectLang(socket));
-                else if (data.isAudio) mediaType = st("🎤 Голосовое сообщение", detectLang(socket));
-                else if (data.isMusic || (data.fileUrl && data.fileUrl.toLowerCase().includes('.mp3'))) mediaType = st("🎵 Аудиозапись", detectLang(socket));
-                else if (data.fileUrls && data.fileUrls.length > 1) mediaType = st("📷 Фотографии", detectLang(socket));
+                if (newMsgDoc.isVideoNote) mediaType = st("📹 Видеосообщение", detectLang(socket));
+                else if (newMsgDoc.isAudio) mediaType = st("🎤 Голосовое сообщение", detectLang(socket));
+                else if (newMsgDoc.isMusic || (safeFileUrl && safeFileUrl.toLowerCase().includes('.mp3'))) mediaType = st("🎵 Аудиозапись", detectLang(socket));
+                else if (safeFileUrls.length > 1) mediaType = st("📷 Фотографии", detectLang(socket));
                 else {
-                    const extMatch = data.fileUrl.match(/\.([^.?#]+)(?:[?#]|$)/i);
+                    const extMatch = safeFileUrl.match(/\.([^.?#]+)(?:[?#]|$)/i);
                     const ext = extMatch ? extMatch[1].toLowerCase() : '';
                     if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext)) mediaType = st("📷 Фотография", detectLang(socket));
                     else if (['mp4', 'webm', 'mov'].includes(ext)) mediaType = st("📹 Видео", detectLang(socket));
                 }
 
-                if (!txt || txt === data.fileName || txt === "📹 Видеосообщение" || txt === "🎤 Голосовое сообщение" || txt === "Video message" || txt === "Voice message") {
+                if (!txt || txt === safeFileName || txt === "📹 Видеосообщение" || txt === "🎤 Голосовое сообщение" || txt === "Video message" || txt === "Voice message") {
                     pushBody = mediaType;
                 } else {
                     pushBody = `${mediaType}: ${txt}`;

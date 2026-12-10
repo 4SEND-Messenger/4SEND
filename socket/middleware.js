@@ -4,6 +4,22 @@ const { JWT_SECRET } = require('../config/env');
 const { checkServerPrivacy } = require('../middleware/privacyWrapper');
 const { st, detectLang } = require('../constants/translations');
 const { shouldUpdateLastActive } = require('../utils/lastActive');
+const { hashToken } = require('../utils/oauth');
+const { isBlockedBetween } = require('../utils/blockGuard');
+
+// События, которые адресованы одному человеку. Для них проверяем блокировку:
+// раньше заблокированный мог звонить, слать файлы и начинать e2ee.
+const DIRECT_TARGET_FIELD = {
+    call_request: 'target',
+    file_offer: 'target',
+    file_answer: 'target',
+    file_ice_candidate: 'target',
+    file_cancel: 'target',
+    file_transfer_complete: 'target',
+    e2ee_init: 'to',
+    e2ee_accept: 'to',
+    typing: 'receiver'
+};
 
 const socketAuthMiddleware = (socket, next) => {
     const token = socket.handshake.auth?.token;
@@ -15,14 +31,16 @@ const socketAuthMiddleware = (socket, next) => {
             if (!/^[a-z]{4,20}$/.test(username)) return next(new Error('Authentication error'));
             const user = await User.findOne({ username }).lean();
             if (!user || user.role === 'banned') return next(new Error('Banned'));
-            const isValid = Array.isArray(user.sessions) && user.sessions.some(s => s && s.token === token);
+            const tokenHash = hashToken(token);
+            const isValid = Array.isArray(user.sessions) && user.sessions.some(s => s && (s.tokenHash === tokenHash || s.token === token));
             if (!isValid) return next(new Error('Authentication error'));
             socket.username = username;
             socket.userTokenData = { ...decoded, username, role: user.role };
             socket.authToken = token;
+            socket.authTokenHash = tokenHash;
             if (shouldUpdateLastActive(username, token)) {
                 await User.updateOne(
-                    { username, "sessions.token": token },
+                    { username, 'sessions.tokenHash': tokenHash },
                     { $set: { "sessions.$.lastActive": new Date() } }
                 );
             }
@@ -39,12 +57,25 @@ const socketPrivacyMiddleware = (socket, next) => {
         socket.emit('privacy_sync', own ? { [socket.username]: own } : {});
     });
 
-    socket.use((packet, nextEvent) => {
+    socket.use(async (packet, nextEvent) => {
         const eventName = packet[0];
         const data = packet[1];
 
         if (data && typeof data === 'object' && socket.username && eventName !== 'mark_read') {
             data.sender = socket.username;
+        }
+
+        // Блокировка проверяется до обработчика. Событие молча отбрасываем.
+        const targetField = DIRECT_TARGET_FIELD[eventName];
+        if (targetField && data && typeof data === 'object' && socket.username) {
+            const rawTarget = data[targetField];
+            if (typeof rawTarget === 'string') {
+                const target = rawTarget.trim().toLowerCase();
+                if (target && target !== socket.username && !target.startsWith('room_')) {
+                    const blocked = await isBlockedBetween(socket.username, target);
+                    if (blocked) return;
+                }
+            }
         }
 
         if (eventName === 'chat_message' && data && data.receiver && !String(data.receiver).startsWith('room_')) {

@@ -38,7 +38,7 @@ const initSocket = (server) => {
         socket.use((packet, nextEvent) => {
             if (socket.username && socket.authToken && shouldUpdateLastActive(socket.username, socket.authToken)) {
                 User.updateOne(
-                    { username: socket.username, "sessions.token": socket.authToken },
+                    { username: socket.username, 'sessions.tokenHash': socket.authTokenHash },
                     { $set: { "sessions.$.lastActive": new Date(), last_seen: new Date() } }
                 ).catch(() => {});
             }

@@ -101,10 +101,34 @@ const verifyUploadedFile = async (filePath, ext) => {
     }
 };
 
+// Медиа в сообщении может быть только с разрешённого хоста.
+// Иначе клиент получателя обращается к чужому серверу (утечка IP, трекинг).
+const ALLOWED_MEDIA_HOSTS = new Set(['res.cloudinary.com']);
+String(process.env.ALLOWED_MEDIA_HOSTS || '')
+    .split(',')
+    .map(h => h.trim().toLowerCase())
+    .filter(Boolean)
+    .forEach(h => ALLOWED_MEDIA_HOSTS.add(h));
+
+const isAllowedMediaUrl = (value) => {
+    if (typeof value !== 'string') return false;
+    const url = value.trim();
+    if (url === 'dummy') return true;
+    if (url.length === 0 || url.length > 512) return false;
+    try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== 'https:') return false;
+        const host = parsed.hostname.toLowerCase();
+        return ALLOWED_MEDIA_HOSTS.has(host) || host.endsWith('.cloudinary.com');
+    } catch {
+        return false;
+    }
+};
+
 const extractCloudinaryId = (url) => {
     if (!url) return null;
     const match = url.match(/\/v\d+\/(4send_cloud\/[^\.]+)/) || url.match(/(4send_cloud\/[^\.]+)/);
     return match ? match[1] : null;
 };
 
-module.exports = { verifyUploadedFile, extractCloudinaryId };
+module.exports = { verifyUploadedFile, extractCloudinaryId, isAllowedMediaUrl };

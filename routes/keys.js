@@ -2,6 +2,34 @@ const express = require('express');
 const router = express.Router();
 const PreKey = require('../models/PreKey');
 const { authenticateToken } = require('../middleware/authenticateToken');
+const { keyLimiter } = require('../constants/limits');
+
+// Если тот же пользователь спрашивает ключи того же адресата повторно,
+// отдаём тот же одноразовый ключ. Раньше каждый запрос выжигал следующий,
+// и чужой аккаунт мог опустошить все prekeys жертвы простым циклом.
+const preKeyReuse = new Map();
+const PREKEY_REUSE_MS = 60 * 1000;
+const PREKEY_CACHE_MAX = 5000;
+
+const reuseGet = (cacheKey) => {
+    const entry = preKeyReuse.get(cacheKey);
+    if (!entry) return null;
+    if (Date.now() - entry.at > PREKEY_REUSE_MS) {
+        preKeyReuse.delete(cacheKey);
+        return null;
+    }
+    return entry.key;
+};
+
+const reuseSet = (cacheKey, key) => {
+    if (preKeyReuse.size >= PREKEY_CACHE_MAX) {
+        const cutoff = Date.now() - PREKEY_REUSE_MS;
+        for (const [k, v] of preKeyReuse) {
+            if (v.at < cutoff) preKeyReuse.delete(k);
+        }
+    }
+    preKeyReuse.set(cacheKey, { key, at: Date.now() });
+};
 
 router.post('/api/keys/upload', authenticateToken, async (req, res) => {
     try {
@@ -41,7 +69,7 @@ router.post('/api/keys/upload', authenticateToken, async (req, res) => {
     }
 });
 
-router.get('/api/keys/:username', authenticateToken, async (req, res) => {
+router.get('/api/keys/:username', authenticateToken, keyLimiter, async (req, res) => {
     try {
         const target = req.params.username.toLowerCase();
 
@@ -50,22 +78,27 @@ router.get('/api/keys/:username', authenticateToken, async (req, res) => {
             return res.status(404).json({ error: 'No keys found for this user' });
         }
 
-        const unusedIndex = preKey.oneTimePreKeys
-            ? preKey.oneTimePreKeys.findIndex((k) => !k.used)
-            : -1;
+        const cacheKey = `${req.user.username}:${target}`;
+        let oneTimePreKey = reuseGet(cacheKey);
 
-        let oneTimePreKey = null;
-        if (unusedIndex >= 0) {
-            oneTimePreKey = {
-                keyId: preKey.oneTimePreKeys[unusedIndex].keyId,
-                publicKey: preKey.oneTimePreKeys[unusedIndex].publicKey,
-            };
+        if (!oneTimePreKey) {
+            const unusedIndex = preKey.oneTimePreKeys
+                ? preKey.oneTimePreKeys.findIndex((k) => !k.used)
+                : -1;
 
-            const setKey = `oneTimePreKeys.${unusedIndex}.used`;
-            await PreKey.updateOne(
-                { username: target },
-                { $set: { [setKey]: true } }
-            );
+            if (unusedIndex >= 0) {
+                oneTimePreKey = {
+                    keyId: preKey.oneTimePreKeys[unusedIndex].keyId,
+                    publicKey: preKey.oneTimePreKeys[unusedIndex].publicKey,
+                };
+
+                const setKey = `oneTimePreKeys.${unusedIndex}.used`;
+                await PreKey.updateOne(
+                    { username: target },
+                    { $set: { [setKey]: true } }
+                );
+                reuseSet(cacheKey, oneTimePreKey);
+            }
         }
 
         res.json({

@@ -18,6 +18,9 @@ const UserSchema = new mongoose.Schema({
     archivePassword: { type: String, default: null },
     notificationRepeat: { type: Number, default: 5 },
     sessions: [{
+        // Новые сессии хранят только хеш токена. Поле token оставлено
+        // для старых записей и чистится миграцией при старте.
+        tokenHash: { type: String, index: true },
         token: String,
         device: String,
         ip: String,

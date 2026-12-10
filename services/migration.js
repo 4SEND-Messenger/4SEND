@@ -98,6 +98,35 @@ const dedupPins = async () => {
     }
 };
 
+// Переводит старые сессии на хеш токена.
+// До этого в users.sessions.token лежал сам JWT, и дамп базы давал вход во все аккаунты.
+const migrateSessionTokens = async () => {
+    try {
+        const { hashToken, randomToken } = require('../utils/oauth');
+        const users = await User.find({ 'sessions.0': { $exists: true } }).select('username sessions').lean();
+        for (const u of users) {
+            let changed = false;
+            const sessions = (u.sessions || []).map(s => {
+                if (!s) return s;
+                if (s.tokenHash) {
+                    if (s.token) { changed = true; const copy = { ...s }; delete copy.token; return copy; }
+                    return s;
+                }
+                if (!s.token) return s;
+                changed = true;
+                const copy = { ...s };
+                delete copy.token;
+                copy.tokenHash = hashToken(s.token);
+                if (!copy.sessionId) copy.sessionId = randomToken(18);
+                return copy;
+            });
+            if (changed) await User.updateOne({ _id: u._id }, { $set: { sessions } });
+        }
+    } catch (err) {
+        logError('migrate_session_tokens', err);
+    }
+};
+
 const loadPrivacyMap = async () => {
     try {
         const users = await User.find({ privacy: { $exists: true, $ne: '{}' } }).select('username privacy').lean();
@@ -107,4 +136,4 @@ const loadPrivacyMap = async () => {
     } catch (err) { logError('privacy_load', err); }
 };
 
-module.exports = { runMigration, loadPrivacyMap, dedupPins };
+module.exports = { runMigration, loadPrivacyMap, dedupPins, migrateSessionTokens };

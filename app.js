@@ -13,6 +13,7 @@ const { corsHeaders, securityHeaders, cspMiddleware } = require('./middleware/se
 const { privacyWrapper } = require('./middleware/privacyWrapper');
 
 const app = express();
+app.disable('x-powered-by');
 app.use(compression());
 app.set('trust proxy', 1);
 app.use(express.static(path.join(__dirname, 'public')));
@@ -52,9 +53,10 @@ app.use(async (req, res, next) => {
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
-app.use(botDetection);
+// Заголовки — до botDetection. Иначе ответ 403 уходил без CSP и с X-Powered-By.
 app.use(securityHeaders);
 app.use(cspMiddleware);
+app.use(botDetection);
 app.use(sanitizeMiddleware);
 app.use(privacyWrapper);
 

@@ -1,11 +1,36 @@
 const express = require('express');
 const router = express.Router();
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
+
+    // У каждого входа свой jti. Иначе два входа в одну секунду дают
+    // одинаковый JWT, и отзыв сессии бьёт не ту запись.
+const signToken = (username, role) => jwt.sign(
+    { username, role, jti: crypto.randomUUID() },
+    JWT_SECRET,
+    { expiresIn: '30d' }
+);
+
+// Аватар разрешён только с нашего медиа-хоста.
+const isAllowedAvatarUrl = (value) => {
+    if (typeof value !== 'string' || value.length > 512) return false;
+    try {
+        const url = new URL(value);
+        if (url.protocol !== 'https:') return false;
+        const host = url.hostname.toLowerCase();
+        return host === 'res.cloudinary.com'
+            || host.endsWith('.cloudinary.com')
+            || host === 'localhost'
+            || host === '127.0.0.1';
+    } catch {
+        return false;
+    }
+};
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const { JWT_SECRET } = require('../config/env');
 const { authenticateToken } = require('../middleware/authenticateToken');
-const { authLimiter } = require('../constants/limits');
+const { authLimiter, loginUserLimiter, loginIpLimiter } = require('../constants/limits');
 const User = require('../models/User');
 const Message = require('../models/Message');
 const Dialog = require('../models/Dialog');
@@ -14,6 +39,7 @@ const Pin = require('../models/Pin');
 const Reaction = require('../models/Reaction');
 const ChatAction = require('../models/ChatAction');
 const { addSession } = require('../services/auth');
+const { hashToken } = require('../utils/oauth');
 const { sendLoginNotification } = require('../services/notification');
 const { st, detectLangReq } = require('../constants/translations');
 const { getClientIp } = require('../utils/ip');
@@ -31,7 +57,7 @@ router.post('/auth/register', authLimiter, async (req, res) => {
         if (user) return res.status(400).json({ error: st('Пользователь уже существует', detectLangReq(req)) });
         const hashed = await bcrypt.hash(password, 10);
         user = await User.create({ username: username.toLowerCase(), password: hashed });
-        const token = jwt.sign({ username: user.username, role: user.role }, JWT_SECRET, { expiresIn: '30d' });
+        const token = signToken(user.username, user.role);
 
         const device = req.headers['user-agent'] || 'Unknown Device';
         const ip = getClientIp(req);
@@ -41,7 +67,7 @@ router.post('/auth/register', authLimiter, async (req, res) => {
     } catch { res.status(500).json({ error: 'DB Error' }); }
 });
 
-router.post('/auth/login', authLimiter, async (req, res) => {
+router.post('/auth/login', loginUserLimiter, loginIpLimiter, async (req, res) => {
     const { username, password } = req.body;
     if (!username || !password || typeof username !== 'string' || typeof password !== 'string') return res.status(400).json({ error: st('Заполните все поля', detectLangReq(req)) });
     if (username.length > 20 || password.length > 30) return res.status(400).json({ error: st('Неверный логин или пароль', detectLangReq(req)) });
@@ -62,7 +88,7 @@ router.post('/auth/login', authLimiter, async (req, res) => {
             return res.json({ requires2FA: true, username: user.username });
         }
 
-        const token = jwt.sign({ username: user.username, role: user.role }, JWT_SECRET, { expiresIn: '30d' });
+        const token = signToken(user.username, user.role);
         const device = req.headers['user-agent'] || 'Unknown Device';
         const ip = getClientIp(req);
 
@@ -73,7 +99,7 @@ router.post('/auth/login', authLimiter, async (req, res) => {
     } catch { res.status(500).json({ error: 'DB Error' }); }
 });
 
-router.post('/auth/login/2fa', authLimiter, async (req, res) => {
+router.post('/auth/login/2fa', loginUserLimiter, loginIpLimiter, async (req, res) => {
     const { username, password, twoFactorPassword } = req.body;
     if (!username || !password || !twoFactorPassword || typeof username !== 'string' || typeof password !== 'string' || typeof twoFactorPassword !== 'string') return res.status(400).json({ error: st('Заполните все поля', detectLangReq(req)) });
     if (username.length > 20 || password.length > 30 || twoFactorPassword.length > 30) return res.status(400).json({ error: st('Неверные данные', detectLangReq(req)) });
@@ -94,7 +120,7 @@ router.post('/auth/login/2fa', authLimiter, async (req, res) => {
             return res.status(400).json({ error: st('Неверный 2FA пароль', detectLangReq(req)) });
         }
 
-        const token = jwt.sign({ username: user.username, role: user.role }, JWT_SECRET, { expiresIn: '30d' });
+        const token = signToken(user.username, user.role);
         const device = req.headers['user-agent'] || 'Unknown Device';
         const ip = getClientIp(req);
 
@@ -109,10 +135,14 @@ router.post('/auth/logout', authenticateToken, async (req, res) => {
     try {
         await User.updateOne(
             { username: req.user.username },
+            { $pull: { sessions: { tokenHash: hashToken(req.token) } } }
+        );
+        // Чистим сессии старого формата, где токен хранился открытым текстом.
+        await User.updateOne(
+            { username: req.user.username },
             { $pull: { sessions: { token: req.token } } }
         );
         const OAuthToken = require('../models/OAuthToken');
-        const { hashToken } = require('../utils/oauth');
         await OAuthToken.deleteOne({ username: req.user.username, accessTokenHash: hashToken(req.token) });
         require('../socket/kick').kickSessions(req.user.username, t => t === req.token);
         res.json({ success: true });
@@ -143,7 +173,8 @@ router.post('/auth/profile-update', authenticateToken, async (req, res) => {
         const existingUser = await User.findOne({ username: newUsername.toLowerCase(), _id: { $ne: user._id } }).lean();
         if (existingUser) return res.status(400).json({ error: st('Это имя уже занято', detectLangReq(req)) });
 
-        if (avatarUrl && (!avatarUrl.startsWith('https://') || (!avatarUrl.includes('cloudinary.com') && !avatarUrl.includes('localhost')))) {
+        // Проверяем хост, а не подстроку. Раньше https://evil.example/?x=localhost проходил.
+        if (avatarUrl && !isAllowedAvatarUrl(avatarUrl)) {
             return res.status(400).json({ error: st('Некорректный URL аватара', detectLangReq(req)) });
         }
         const finalAvatar = avatarUrl || user.avatar;
@@ -202,12 +233,12 @@ router.post('/auth/profile-update', authenticateToken, async (req, res) => {
             ]);
         }
 
-        const newToken = jwt.sign({ username: newUsername, role: user.role }, JWT_SECRET, { expiresIn: '30d' });
+        const newToken = signToken(newUsername, user.role);
 
         const device = req.headers['user-agent'] || 'Unknown Device';
         const ip = getClientIp(req);
         await addSession(newUsername, newToken, device, ip);
-        await User.updateOne({ username: newUsername }, { $pull: { sessions: { token: { $ne: newToken } } } });
+        await User.updateOne({ username: newUsername }, { $pull: { sessions: { tokenHash: { $ne: hashToken(newToken) } } } });
 
         if (newUsername !== oldUsername) {
             const OAuthToken = require('../models/OAuthToken');

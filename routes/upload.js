@@ -7,11 +7,15 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const axios = require('axios');
+const dns = require('dns');
+const http = require('http');
+const https = require('https');
 const cloudinary = require('../config/cloudinary');
 const { authenticateToken } = require('../middleware/authenticateToken');
 const { uploadLimiter } = require('../constants/limits');
 const { st, detectLangReq } = require('../constants/translations');
 const { verifyUploadedFile } = require('../utils/file');
+const { isPrivateIP } = require('../utils/ip');
 const { spawn } = require('child_process');
 
 const ffmpegPath = (() => { try { return require('ffmpeg-static'); } catch { return null; } })();
@@ -309,22 +313,89 @@ router.post('/api/upload-tiktok', authenticateToken, uploadLimiter, async (req, 
     }
 });
 
+// --- proxy-download -------------------------------------------------------
+// Раньше сервер скачивал любой адрес, включая внутреннюю сеть (SSRF).
+// Теперь адрес проверяется в момент соединения: DNS отдаёт адрес,
+// и если он частный — соединение отклоняется.
+const PROXY_MAX_BYTES = 100 * 1024 * 1024;
+
+const safeLookup = (hostname, options, callback) => {
+    dns.lookup(hostname, { ...(options || {}), all: true }, (err, addresses) => {
+        if (err) return callback(err);
+        const list = Array.isArray(addresses) ? addresses : [];
+        if (list.length === 0) return callback(new Error('ENOTFOUND'));
+        if (list.some(item => isPrivateIP(item.address))) {
+            const blocked = new Error('Forbidden address');
+            blocked.code = 'EFORBIDDEN';
+            return callback(blocked);
+        }
+        // Node просит все адреса (all: true) — тогда отдаём массив.
+        if (options && options.all) return callback(null, list);
+        return callback(null, list[0].address, list[0].family);
+    });
+};
+
+const proxyHttpAgent = new http.Agent({ lookup: safeLookup, keepAlive: false });
+const proxyHttpsAgent = new https.Agent({ lookup: safeLookup, keepAlive: false });
+
 router.get('/api/proxy-download', authenticateToken, async (req, res) => {
     try {
         const { url } = req.query;
-        if (!url || typeof url !== 'string') return res.status(400).json({ error: 'Missing url' });
-        const parsed = new URL(url);
+        if (!url || typeof url !== 'string' || url.length > 2048) {
+            return res.status(400).json({ error: 'Missing url' });
+        }
+        let parsed;
+        try {
+            parsed = new URL(url);
+        } catch {
+            return res.status(400).json({ error: 'Invalid url' });
+        }
         if (!['https:', 'http:'].includes(parsed.protocol)) {
             return res.status(400).json({ error: 'Invalid protocol' });
         }
-        const response = await axios({ method: 'GET', url, responseType: 'stream', timeout: 60000 });
+        if (parsed.port && !['80', '443'].includes(parsed.port)) {
+            return res.status(403).json({ error: 'Forbidden port' });
+        }
+
+        const response = await axios({
+            method: 'GET',
+            url,
+            responseType: 'stream',
+            timeout: 60000,
+            maxRedirects: 0,
+            httpAgent: proxyHttpAgent,
+            httpsAgent: proxyHttpsAgent,
+            validateStatus: (status) => status >= 200 && status < 300
+        });
+
+        const declared = parseInt(response.headers['content-length'], 10);
+        if (Number.isFinite(declared) && declared > PROXY_MAX_BYTES) {
+            response.data.destroy();
+            return res.status(413).json({ error: 'Too large' });
+        }
+
+        let received = 0;
+        response.data.on('data', (chunk) => {
+            received += chunk.length;
+            if (received > PROXY_MAX_BYTES) {
+                response.data.destroy();
+                if (!res.headersSent) res.status(413);
+                res.end();
+            }
+        });
+        response.data.on('error', () => {
+            if (!res.headersSent) res.status(400).json({ error: 'Proxy error' });
+            else res.end();
+        });
+
         const ct = response.headers['content-type'];
         if (ct) res.setHeader('Content-Type', ct);
         const cd = response.headers['content-disposition'];
-        if (cd) res.setHeader('Content-Disposition', cd);
+        if (cd && !/[\r\n]/.test(cd)) res.setHeader('Content-Disposition', cd);
         response.data.pipe(res);
     } catch {
-        res.status(500).json({ error: 'Proxy error' });
+        if (!res.headersSent) res.status(400).json({ error: 'Proxy error' });
+        else res.end();
     }
 });
 

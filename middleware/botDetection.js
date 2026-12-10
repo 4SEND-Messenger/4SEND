@@ -1,8 +1,13 @@
+// Регулярка с флагом g запоминает позицию в lastIndex, поэтому
+// .test() отвечает по-разному на один и тот же ввод. Держим две:
+// одну только для проверки, другую только для замены.
+const HAS_DANGEROUS = /["';<>]/;
+const REPLACE_DANGEROUS = /["';<>]/g;
+
 const botDetection = (req, res, next) => {
-    const dangerousChars = /["';<>]/g;
     ['user-agent', 'referer', 'x-forwarded-for'].forEach(h => {
-        if (req.headers[h] && dangerousChars.test(req.headers[h])) {
-            req.headers[h] = req.headers[h].replace(dangerousChars, "");
+        if (req.headers[h] && HAS_DANGEROUS.test(req.headers[h])) {
+            req.headers[h] = req.headers[h].replace(REPLACE_DANGEROUS, "");
         }
     });
     const ua = req.headers['user-agent'];

@@ -9,6 +9,7 @@ const Dialog = require('../models/Dialog');
 const { checkServerPrivacy } = require('../middleware/privacyWrapper');
 const { st, detectLangReq } = require('../constants/translations');
 const { escapeRegex } = require('../utils/escapeRegex');
+const { checkUsernameLimiter } = require('../constants/limits');
 const { getDialogId } = require('../utils/dialog');
 
 router.get('/users', authenticateToken, async (req, res) => {
@@ -83,7 +84,7 @@ router.get('/api/status/:username', authenticateToken, async (req, res) => {
     }
 });
 
-router.get('/api/check-username', authenticateToken, async (req, res) => {
+router.get('/api/check-username', authenticateToken, checkUsernameLimiter, async (req, res) => {
     try {
         const { username } = req.query;
         if (!username || username.length < 4 || !/^[a-z]+$/.test(username)) {

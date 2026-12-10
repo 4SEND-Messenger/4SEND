@@ -23,7 +23,7 @@ const {
     verifyPkce,
     publicUser
 } = require('../utils/oauth');
-const { oauthLimiter, oauthCodeLimiter, oauthTokenLimiter } = require('../constants/limits');
+const { oauthLimiter, oauthCodeLimiter, oauthTokenLimiter, loginUserLimiter, loginIpLimiter } = require('../constants/limits');
 const { sendOAuthCode } = require('../services/notification');
 const {
     addOAuthSession,
@@ -219,7 +219,7 @@ router.get('/oauth/authorize/info', oauthLimiter, async (req, res) => {
     }
 });
 
-router.post('/oauth/authorize/login', oauthLimiter, async (req, res) => {
+router.post('/oauth/authorize/login', loginUserLimiter, loginIpLimiter, async (req, res) => {
     try {
         const body = req.body || {};
         const validation = await validateAuthorizationRequest(body);

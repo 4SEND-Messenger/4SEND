@@ -12,10 +12,19 @@ const { getIO } = require('../socket/io');
 router.post('/api/privacy', authenticateToken, async (req, res) => {
     try {
         const p = req.body;
+        if (!p || typeof p !== 'object' || Array.isArray(p)) {
+            return res.status(400).json({ error: 'Invalid privacy payload' });
+        }
+        // Ограничение размера: значение хранится в памяти процесса и отдаётся клиенту.
+        if (JSON.stringify(p).length > 4096) {
+            return res.status(400).json({ error: 'Privacy settings are too large' });
+        }
         await User.updateOne({ username: req.user.username }, { $set: { privacy: JSON.stringify(p) } });
         global.privacyMap.set(req.user.username.toLowerCase(), p);
         const io = getIO();
-        io.emit('privacy_sync', Object.fromEntries(global.privacyMap));
+        // Только свои настройки и только своим сокетам.
+        // Раньше io.emit отдавал приватность всех пользователей каждому подключённому.
+        if (io) io.to(req.user.username).emit('privacy_sync', { [req.user.username.toLowerCase()]: p });
         res.json({ success: true });
     } catch (err) {
         res.status(500).json({ error: "DB Error" });

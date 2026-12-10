@@ -8,7 +8,7 @@ const Pin = require('../models/Pin');
 const Reaction = require('../models/Reaction');
 const { MAX_SESSIONS } = require('../constants/allowed');
 const { extractCloudinaryId } = require('../utils/file');
-const { hashToken } = require('../utils/oauth');
+const { hashToken, randomToken } = require('../utils/oauth');
 const OAuthToken = require('../models/OAuthToken');
 const OAuthRequest = require('../models/OAuthRequest');
 const OAuthCode = require('../models/OAuthCode');
@@ -29,7 +29,14 @@ const addSession = async (username, token, device, ip) => {
         const user = await User.findOne({ username });
         if (!user) return;
         await trimSessions(user);
-        user.sessions.push({ token, device, ip, lastActive: new Date(), kind: 'messenger' });
+        user.sessions.push({
+            tokenHash: hashToken(token),
+            sessionId: randomToken(18),
+            device,
+            ip,
+            lastActive: new Date(),
+            kind: 'messenger'
+        });
         await user.save();
     } catch {}
 };
@@ -40,7 +47,7 @@ const addOAuthSession = async ({ username, token, sessionId, device, ip, clientI
         if (!user) return false;
         const removed = await trimSessions(user);
         user.sessions.push({
-            token,
+            tokenHash: hashToken(token),
             sessionId,
             device,
             ip,
@@ -52,8 +59,8 @@ const addOAuthSession = async ({ username, token, sessionId, device, ip, clientI
         });
         await user.save();
         if (removed) {
-            const { kickSessions } = require('../socket/kick');
-            kickSessions(username, value => value === removed.token);
+            const { kickHashes } = require('../socket/kick');
+            kickHashes(username, value => value === removed.tokenHash);
         }
         return true;
     } catch {
@@ -65,7 +72,7 @@ const rotateOAuthSession = async (username, sessionId, token) => {
     try {
         const result = await User.updateOne(
             { username, 'sessions.sessionId': sessionId },
-            { $set: { 'sessions.$.token': token, 'sessions.$.lastActive': new Date() } }
+            { $set: { 'sessions.$.tokenHash': hashToken(token), 'sessions.$.lastActive': new Date() } }
         );
         return result.modifiedCount > 0;
     } catch {
@@ -82,9 +89,10 @@ const revokeOAuthSession = async (username, sessionId) => {
 
 const revokeOAuthToken = async (username, token) => {
     try {
-        const user = await User.findOne({ username, 'sessions.token': token }).lean();
-        const session = user && user.sessions.find(item => item.token === token);
-        await User.updateOne({ username }, { $pull: { sessions: { token } } });
+        const tokenHash = hashToken(token);
+        const user = await User.findOne({ username, 'sessions.tokenHash': tokenHash }).lean();
+        const session = user && user.sessions.find(item => item.tokenHash === tokenHash);
+        await User.updateOne({ username }, { $pull: { sessions: { tokenHash } } });
         if (session && session.sessionId) {
             await OAuthToken.deleteMany({ username, sessionId: session.sessionId });
         } else {
@@ -111,11 +119,11 @@ const revokeOAuthTokens = async (username, clientId = null) => {
 const revokeOAuthAppSessions = async (clientId) => {
     try {
         const users = await User.find({ 'sessions.clientId': clientId }).select('username sessions').lean();
-        const { kickSessions } = require('../socket/kick');
+        const { kickHashes } = require('../socket/kick');
         for (const user of users) {
-            const tokens = new Set(user.sessions.filter(item => item.clientId === clientId).map(item => item.token));
+            const hashes = new Set(user.sessions.filter(item => item.clientId === clientId).map(item => item.tokenHash));
             await User.updateOne({ username: user.username }, { $pull: { sessions: { clientId } } });
-            kickSessions(user.username, token => tokens.has(token));
+            kickHashes(user.username, hash => hashes.has(hash));
         }
         await Promise.all([
             OAuthToken.deleteMany({ clientId }),

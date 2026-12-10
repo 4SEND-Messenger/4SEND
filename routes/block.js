@@ -3,18 +3,33 @@ const router = express.Router();
 const { authenticateToken } = require('../middleware/authenticateToken');
 const BlackList = require('../models/BlackList');
 const { st, detectLangReq } = require('../constants/translations');
+const { invalidateBlockCache } = require('../utils/blockGuard');
+
+const USERNAME_RE = /^[a-z]{4,20}$/;
 
 router.post('/api/toggle-block', authenticateToken, async (req, res) => {
-    const { me, target } = req.body;
-    if (!me || !target) return res.status(400).json({ error: st("Данные не полные", detectLangReq(req)) });
+    // Кто блокирует, решает только токен. Поле me из тела игнорируем:
+    // иначе можно менять блок-лист другого пользователя.
+    const me = req.user.username;
+    const rawTarget = req.body && req.body.target;
+    const target = typeof rawTarget === 'string' ? rawTarget.trim().toLowerCase() : '';
+
+    if (!USERNAME_RE.test(target)) {
+        return res.status(400).json({ error: st("Данные не полные", detectLangReq(req)) });
+    }
+    if (target === me) {
+        return res.status(400).json({ error: st("Нельзя заблокировать себя", detectLangReq(req)) });
+    }
 
     try {
         const check = await BlackList.findOne({ user_id: me, blocked_id: target }).lean();
         if (check) {
             await BlackList.deleteOne({ _id: check._id });
+            invalidateBlockCache();
             res.json({ status: 'unblocked' });
         } else {
             await BlackList.create({ user_id: me, blocked_id: target });
+            invalidateBlockCache();
             res.json({ status: 'blocked' });
         }
     } catch {
@@ -23,10 +38,14 @@ router.post('/api/toggle-block', authenticateToken, async (req, res) => {
 });
 
 router.get('/api/is-blocked/:me/:target', authenticateToken, async (req, res) => {
+    // Смотреть можно только свой блок-лист.
+    if (String(req.params.me).toLowerCase() !== req.user.username) {
+        return res.status(403).json({ error: st('Нет доступа', detectLangReq(req)) });
+    }
     try {
         const check = await BlackList.findOne({
-            user_id: req.params.me,
-            blocked_id: req.params.target
+            user_id: req.user.username,
+            blocked_id: String(req.params.target).toLowerCase()
         }).lean();
         res.json({ blocked: !!check });
     } catch {

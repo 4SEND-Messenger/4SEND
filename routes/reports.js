@@ -2,7 +2,10 @@ const express = require('express');
 const router = express.Router();
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { authenticateToken } = require('../middleware/authenticateToken');
+const { reportLimiter } = require('../constants/limits');
+const { logError } = require('../utils/logError');
 const User = require('../models/User');
 const Message = require('../models/Message');
 const Dialog = require('../models/Dialog');
@@ -12,13 +15,38 @@ const { st } = require('../constants/translations');
 const { getIO } = require('../socket/io');
 const { sendPushNotification } = require('../services/push');
 
-const REPORTS_DIR = path.join(__dirname, '..', 'data', 'reports');
+
+
+
+const resolveReportsDir = () => {
+    if (process.env.REPORTS_DIR) return process.env.REPORTS_DIR;
+    const local = path.join(__dirname, '..', 'data', 'reports');
+    try {
+        if (!fs.existsSync(local)) fs.mkdirSync(local, { recursive: true });
+        fs.accessSync(local, fs.constants.W_OK);
+        return local;
+    } catch {  }
+    const fallback = path.join(os.tmpdir(), '4send_reports');
+    try {
+        fs.mkdirSync(fallback, { recursive: true });
+        fs.accessSync(fallback, fs.constants.W_OK);
+        return fallback;
+    } catch {
+        return null;
+    }
+};
+
+const REPORTS_DIR = resolveReportsDir();
 
 function appendReport(entry) {
-    if (!fs.existsSync(REPORTS_DIR)) fs.mkdirSync(REPORTS_DIR, { recursive: true });
-    const date = new Date().toISOString().slice(0, 10);
-    const file = path.join(REPORTS_DIR, `${date}.jsonl`);
-    fs.appendFileSync(file, JSON.stringify(entry) + '\n');
+    try {
+        if (!REPORTS_DIR) return;
+        const date = new Date().toISOString().slice(0, 10);
+        const file = path.join(REPORTS_DIR, `${date}.jsonl`);
+        fs.appendFileSync(file, JSON.stringify(entry) + '\n');
+    } catch (e) {
+        logError('routes/reports', e);
+    }
 }
 
 const CATEGORIES = ['bug', 'account', 'suggestion'];
@@ -100,7 +128,7 @@ ${version}
     });
 }
 
-router.post('/api/reports', authenticateToken, async (req, res) => {
+router.post('/api/reports', authenticateToken, reportLimiter, async (req, res) => {
     try {
         const category = String(req.body.category || 'bug');
         const description = String(req.body.description || '').trim();

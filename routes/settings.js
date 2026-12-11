@@ -8,6 +8,24 @@ const { getDialogId } = require('../utils/dialog');
 const { broadcastSystemAction } = require('../services/notification');
 const { st, detectLangReq } = require('../constants/translations');
 const { getIO } = require('../socket/io');
+const { isBlockedBetween } = require('../utils/blockGuard');
+
+const USERNAME_RE = /^[a-z]{4,20}$/;
+
+
+
+const canUseChat = async (me, target) => {
+    if (typeof target !== 'string' || !target) return false;
+    if (target.startsWith('room_')) {
+        const room = await Room.findOne({ roomId: target }).lean();
+        return !!room && room.members.includes(me);
+    }
+    if (!USERNAME_RE.test(target)) return false;
+    if (target === '4send_system' || target === '4send_help') return false;
+    if (await isBlockedBetween(me, target)) return false;
+    const dialog = await Dialog.findOne({ dialog_id: getDialogId(me, target) }).select('_id').lean();
+    return !!dialog;
+};
 
 router.post('/api/privacy', authenticateToken, async (req, res) => {
     try {
@@ -15,15 +33,15 @@ router.post('/api/privacy', authenticateToken, async (req, res) => {
         if (!p || typeof p !== 'object' || Array.isArray(p)) {
             return res.status(400).json({ error: 'Invalid privacy payload' });
         }
-        // Ограничение размера: значение хранится в памяти процесса и отдаётся клиенту.
+        
         if (JSON.stringify(p).length > 4096) {
             return res.status(400).json({ error: 'Privacy settings are too large' });
         }
         await User.updateOne({ username: req.user.username }, { $set: { privacy: JSON.stringify(p) } });
         global.privacyMap.set(req.user.username.toLowerCase(), p);
         const io = getIO();
-        // Только свои настройки и только своим сокетам.
-        // Раньше io.emit отдавал приватность всех пользователей каждому подключённому.
+        
+        
         if (io) io.to(req.user.username).emit('privacy_sync', { [req.user.username.toLowerCase()]: p });
         res.json({ success: true });
     } catch (err) {
@@ -81,8 +99,13 @@ router.post('/api/notification-repeat', authenticateToken, async (req, res) => {
 
 router.post('/api/toggle-chat-auto-delete', authenticateToken, async (req, res) => {
     try {
-        const { target, timer } = req.body;
+        const target = typeof req.body.target === 'string' ? req.body.target.toLowerCase() : '';
+        const timer = parseInt(req.body.timer, 10);
         const me = req.user.username;
+        if (!Number.isFinite(timer) || timer < 0 || timer > 365 * 24 * 60 * 60) {
+            return res.status(400).json({ error: 'Invalid timer' });
+        }
+        if (!(await canUseChat(me, target))) return res.status(403).json({ error: 'Forbidden' });
         const actionText = timer > 0 ? st('установил(а) таймер автоудаления сообщений', detectLangReq(req)) : st('отключил(а) автоудаление сообщений', detectLangReq(req));
 
         if (target.startsWith('room_')) {
@@ -101,8 +124,12 @@ router.post('/api/toggle-chat-auto-delete', authenticateToken, async (req, res) 
 
 router.post('/api/toggle-chat-privacy', authenticateToken, async (req, res) => {
     try {
-        const { target, type, state } = req.body;
+        const target = typeof req.body.target === 'string' ? req.body.target.toLowerCase() : '';
+        const { type } = req.body;
+        const state = req.body.state === true;
         const me = req.user.username;
+        if (!['copy', 'forward', 'screenshot'].includes(type)) return res.status(400).json({ error: 'Invalid type' });
+        if (!(await canUseChat(me, target))) return res.status(403).json({ error: 'Forbidden' });
         let updateField = {};
         let actionText = '';
 
@@ -133,8 +160,9 @@ router.post('/api/toggle-chat-privacy', authenticateToken, async (req, res) => {
 
 router.post('/api/screenshot-notify', authenticateToken, async (req, res) => {
     try {
-        const { target } = req.body;
+        const target = typeof req.body.target === 'string' ? req.body.target.toLowerCase() : '';
         const me = req.user.username;
+        if (!(await canUseChat(me, target))) return res.status(403).json({ error: 'Forbidden' });
 
         let isEnabled = false;
         if (target.startsWith('room_')) {

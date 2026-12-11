@@ -11,6 +11,15 @@ router.post('/api/save-push-token', authenticateToken, async (req, res) => {
         }
         const user = await User.findOne({ username: req.user.username }).lean();
         if (!user) return res.status(404).json({ error: 'Not found' });
+        // Один токен устройства должен принадлежать только одному аккаунту.
+        // После выхода и входа под новым аккаунтом старый аккаунт больше
+        // не получает уведомления на этот телефон.
+        if (token) {
+            await User.updateMany(
+                { pushToken: token, username: { $ne: req.user.username } },
+                { $set: { pushToken: null } }
+            );
+        }
         if (user.pushToken && user.pushToken !== token) {
             const { sendPushNotification } = require('../services/push');
             await sendPushNotification(req.user.username, {

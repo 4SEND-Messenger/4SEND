@@ -6,8 +6,10 @@ const { getDialogId } = require('../../utils/dialog');
 const { escapeRegex } = require('../../utils/escapeRegex');
 const { getIO } = require('../io');
 
-const handleMarkRead = async (socket, { sender, receiver, isRoom }) => {
+const handleMarkRead = async (socket, data = {}) => {
     try {
+        const { sender, isRoom } = data;
+        if (!sender) return;
         const r = socket.username.toLowerCase();
         const s = String(sender).toLowerCase();
 
@@ -21,7 +23,7 @@ const handleMarkRead = async (socket, { sender, receiver, isRoom }) => {
                     { $addToSet: { read_by: r } }
                 );
                 room.members.forEach(m => {
-                    // Клиент ждёт поля sender/reader — без них галочки не обновлялись.
+                    
                     if (m !== r) io.to(m).emit('messages_read', { sender: s, reader: r, room: s, by: r });
                 });
             }
@@ -46,8 +48,9 @@ const handleMarkRead = async (socket, { sender, receiver, isRoom }) => {
     } catch (e) { logError('socket/handlers/read', e); }
 };
 
-const handleClearHistory = async (socket, { user, contact }) => {
+const handleClearHistory = async (socket, data = {}) => {
     try {
+        const { contact } = data;
         const me = socket.username;
         if (!me || !contact) return;
         await Message.deleteMany({ $or: [{ sender: me, receiver: contact }, { sender: contact, receiver: me }] });

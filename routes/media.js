@@ -4,11 +4,25 @@ const mongoose = require('mongoose');
 const { authenticateToken } = require('../middleware/authenticateToken');
 const Message = require('../models/Message');
 const Reaction = require('../models/Reaction');
+const Room = require('../models/Room');
 const { getDialogId } = require('../utils/dialog');
 const { clarify } = require('../utils/crypto');
 
 router.get('/api/reactions/:msgId', authenticateToken, async (req, res) => {
     try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.msgId)) return res.json([]);
+        const me = req.user.username.toLowerCase();
+        const msg = await Message.findById(req.params.msgId).select('sender receiver').lean();
+        if (!msg) return res.json([]);
+
+        
+        let hasAccess = msg.sender === me || msg.receiver === me;
+        if (!hasAccess && msg.receiver.startsWith('room_')) {
+            const room = await Room.findOne({ roomId: msg.receiver }).select('members').lean();
+            hasAccess = !!room && room.members.includes(me);
+        }
+        if (!hasAccess) return res.status(403).json({ error: 'Forbidden' });
+
         const reactions = await Reaction.aggregate([
             { $match: { message_id: new mongoose.Types.ObjectId(req.params.msgId) } },
             { $group: { _id: "$emoji", count: { $sum: 1 } } }

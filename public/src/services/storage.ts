@@ -88,14 +88,47 @@ export const setLocalStorage = <T>(key: string, value: T): void => {
 };
 
 export interface StoredAccount {
-  username: string;
-  token: string;
-  avatar?: string;
-  avatarUrl?: string;
-  displayName: string;
-  isVerified: string;
-  isActive?: boolean;
+    username: string;
+    token: string;
+    avatar?: string;
+    avatarUrl?: string;
+    displayName: string;
+    isVerified: string;
+    isActive?: boolean;
 }
+
+
+
+
+export const loadAccounts = async (): Promise<StoredAccount[]> => {
+    try {
+        const raw = localStorage.getItem('4send_accounts');
+        if (!raw) return [];
+        let parsed: unknown;
+        try { parsed = JSON.parse(raw); } catch { return []; }
+        if (isEncryptedValue(parsed)) {
+            const cryptoKey = getCryptoKey();
+            if (!cryptoKey) return [];
+            const decrypted = await decryptValue<StoredAccount[]>(parsed, cryptoKey);
+            return Array.isArray(decrypted) ? decrypted : [];
+        }
+        return Array.isArray(parsed) ? parsed as StoredAccount[] : [];
+    } catch {
+        return [];
+    }
+};
+
+export const saveAccounts = async (accounts: StoredAccount[]): Promise<void> => {
+    try {
+        const cryptoKey = getCryptoKey();
+        if (cryptoKey) {
+            const enc = await encryptValue(accounts, cryptoKey, '4send_accounts');
+            localStorage.setItem('4send_accounts', JSON.stringify(enc));
+        } else {
+            setLocalStorage('4send_accounts', accounts);
+        }
+    } catch {}
+};
 
 export const saveCurrentAccount = async (): Promise<void> => {
   const user = localStorage.getItem('4send_user');

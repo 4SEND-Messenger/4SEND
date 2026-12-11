@@ -15,8 +15,12 @@ function getName(url: string, fileName?: string): string {
   return name.includes('.') ? name : `${name}.${ext}`;
 }
 
-function getAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem('4send_token');
+import { resolveToken } from '../services/api';
+
+
+
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  const token = await resolveToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
@@ -32,7 +36,7 @@ export async function downloadFile(url: string, fileName?: string): Promise<void
 
   try {
     const proxyUrl = `/api/proxy-download?url=${encodeURIComponent(url)}`;
-    const res = await fetch(proxyUrl, { headers: getAuthHeaders() });
+    const res = await fetch(proxyUrl, { headers: await getAuthHeaders() });
     if (!res.ok) throw new Error('Proxy failed');
     triggerDownload(await res.blob(), name);
     return;

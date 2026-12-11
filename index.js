@@ -15,6 +15,15 @@ if (!MONGO_URI) {
     process.exit(1);
 }
 
+
+
+process.on('unhandledRejection', (reason) => {
+    process.stderr.write(`[unhandledRejection] ${reason && reason.stack ? reason.stack : reason}\n`);
+});
+process.on('uncaughtException', (err) => {
+    process.stderr.write(`[uncaughtException] ${err && err.stack ? err.stack : err}\n`);
+});
+
 const server = http.createServer(app);
 initSocket(server);
 

@@ -9,7 +9,7 @@ const authLimiter = rateLimit({
     legacyHeaders: false
 });
 
-// Вход ограничиваем по логину: подмена IP (X-Forwarded-For) больше не помогает.
+
 const loginUserLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 10,
@@ -20,8 +20,8 @@ const loginUserLimiter = rateLimit({
     legacyHeaders: false
 });
 
-// Защита от потока запросов с одного IP. Лимит выше, чем у логина,
-// чтобы общий прокси не блокировал всех пользователей сразу.
+
+
 const loginIpLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 100,
@@ -31,7 +31,7 @@ const loginIpLimiter = rateLimit({
     legacyHeaders: false
 });
 
-// Проверка свободного логина. Без лимита это готовый перебор всех аккаунтов.
+
 const checkUsernameLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 20,
@@ -41,7 +41,7 @@ const checkUsernameLimiter = rateLimit({
     legacyHeaders: false
 });
 
-// Запрос ключей шифрования. Без лимита чужие prekeys можно выжечь циклом.
+
 const keyLimiter = rateLimit({
     windowMs: 10 * 60 * 1000,
     max: 40,
@@ -96,6 +96,16 @@ const oauthCodeLimiter = rateLimit({
     legacyHeaders: false
 });
 
+
+const reportLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    keyGenerator: (req) => `report:${req.user ? req.user.username : req.ip}`,
+    message: { error: 'Слишком много отчётов. Попробуйте позже.' },
+    standardHeaders: true,
+    legacyHeaders: false
+});
+
 const oauthTokenLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 300,
@@ -116,5 +126,6 @@ module.exports = {
     aiLimiter,
     oauthLimiter,
     oauthCodeLimiter,
-    oauthTokenLimiter
+    oauthTokenLimiter,
+    reportLimiter
 };

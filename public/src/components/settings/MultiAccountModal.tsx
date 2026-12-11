@@ -1,65 +1,54 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuthContext } from '../../context/AuthContext';
 import { useI18n } from '../../hooks/useI18n';
-import { api } from '../../services/api';
+import { api, resolveToken } from '../../services/api';
+import { loadAccounts, saveAccounts, type StoredAccount } from '../../services/storage';
 import ModalShell from './ModalShell';
 import styles from './MultiAccountModal.module.css';
-
-interface AccountInfo {
-  username: string;
-  displayName: string;
-  avatarUrl?: string;
-  token: string;
-  isActive: boolean;
-}
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
 }
 
-const STORAGE_KEY = '4send_accounts';
 const TOKEN_KEY = '4send_token';
-
-function loadAccounts(): AccountInfo[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveAccounts(accounts: AccountInfo[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(accounts));
-}
 
 export default function MultiAccountModal({ isOpen, onClose }: Props) {
   const { t } = useI18n();
   const { me, displayName: authDisplayName, avatar } = useAuthContext();
-  const [accounts, setAccounts] = useState<AccountInfo[]>([]);
+  const [accounts, setAccounts] = useState<StoredAccount[]>([]);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const closeRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
-    const stored = loadAccounts();
-    const token = localStorage.getItem(TOKEN_KEY) || '';
-    if (me) {
-      const current: AccountInfo = {
+
+    void (async () => {
+      const stored = await loadAccounts();
+      if (cancelled) return;
+
+      if (!me) {
+        setAccounts(stored);
+        return;
+      }
+
+      const token = (await resolveToken()) || '';
+      const current: StoredAccount = {
         username: me,
         displayName: authDisplayName || me,
         avatarUrl: avatar || undefined,
         token,
+        isVerified: '0',
         isActive: true,
       };
       const others = stored.filter(a => a.username !== me);
       const merged = [current, ...others.map(a => ({ ...a, isActive: false }))];
-      saveAccounts(merged);
+      await saveAccounts(merged);
+      if (cancelled) return;
       setAccounts(merged);
 
-      Promise.all(merged.map(async account => {
+      const updated = await Promise.all(merged.map(async account => {
         try {
           const profile = await api.get<{ displayName?: string; avatar?: string }>(`/api/status/${encodeURIComponent(account.username)}`);
           return {
@@ -70,19 +59,17 @@ export default function MultiAccountModal({ isOpen, onClose }: Props) {
         } catch {
           return account;
         }
-      })).then(updated => {
-        if (cancelled) return;
-        saveAccounts(updated);
-        setAccounts(updated);
-      });
-    } else {
-      setAccounts(stored);
-    }
+      }));
+      if (cancelled) return;
+      await saveAccounts(updated);
+      setAccounts(updated);
+    })();
+
     return () => { cancelled = true; };
   }, [isOpen, me, authDisplayName, avatar]);
 
-  const handleSwitch = useCallback((username: string) => {
-    const stored = loadAccounts();
+  const handleSwitch = useCallback(async (username: string) => {
+    const stored = await loadAccounts();
     const target = stored.find(a => a.username === username);
     if (!target) return;
     localStorage.setItem(TOKEN_KEY, target.token);
@@ -96,16 +83,16 @@ export default function MultiAccountModal({ isOpen, onClose }: Props) {
       localStorage.removeItem('4send_avatar');
     }
 
-    saveAccounts(stored.map(a => ({
+    await saveAccounts(stored.map(a => ({
       ...a,
       isActive: a.username === username,
     })));
     window.location.reload();
   }, []);
 
-  const handleRemove = useCallback((username: string) => {
+  const handleRemove = useCallback(async (username: string) => {
     const updated = accounts.filter(a => a.username !== username);
-    saveAccounts(updated);
+    await saveAccounts(updated);
     setAccounts(updated);
     setConfirmDelete(null);
   }, [accounts]);

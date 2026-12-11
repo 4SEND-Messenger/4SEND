@@ -3,15 +3,15 @@ const router = express.Router();
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 
-    // У каждого входа свой jti. Иначе два входа в одну секунду дают
-    // одинаковый JWT, и отзыв сессии бьёт не ту запись.
+    
+    
 const signToken = (username, role) => jwt.sign(
     { username, role, jti: crypto.randomUUID() },
     JWT_SECRET,
     { expiresIn: '30d' }
 );
 
-// Аватар разрешён только с нашего медиа-хоста.
+
 const isAllowedAvatarUrl = (value) => {
     if (typeof value !== 'string' || value.length > 512) return false;
     try {
@@ -137,7 +137,7 @@ router.post('/auth/logout', authenticateToken, async (req, res) => {
             { username: req.user.username },
             { $pull: { sessions: { tokenHash: hashToken(req.token) } } }
         );
-        // Чистим сессии старого формата, где токен хранился открытым текстом.
+        
         await User.updateOne(
             { username: req.user.username },
             { $pull: { sessions: { token: req.token } } }
@@ -155,7 +155,7 @@ router.post('/auth/profile-update', authenticateToken, async (req, res) => {
     const oldUsername = req.user.username;
     const { newUsername, avatarUrl, oldPassword, newPassword, displayName, bio } = req.body;
     if (!oldUsername) return res.status(401).json({ error: 'Unauthorized' });
-    if (!/^[a-z]+$/.test(newUsername) || newUsername.length < 4 || newUsername.length > 20) return res.status(400).json({ error: st('Логин: только строчные буквы, от 4 до 20 символов', detectLangReq(req)) });
+    if (typeof newUsername !== 'string' || !/^[a-z]+$/.test(newUsername) || newUsername.length < 4 || newUsername.length > 20) return res.status(400).json({ error: st('Логин: только строчные буквы, от 4 до 20 символов', detectLangReq(req)) });
     if (displayName && (typeof displayName !== 'string' || !/^[a-zA-Z]{0,30}$/.test(displayName))) return res.status(400).json({ error: st('Имя: только латиница, до 30 символов', detectLangReq(req)) });
     if (newPassword && (newPassword.length < 8 || newPassword.length > 30)) return res.status(400).json({ error: st('Пароль должен быть от 8 до 30 символов', detectLangReq(req)) });
 
@@ -173,18 +173,21 @@ router.post('/auth/profile-update', authenticateToken, async (req, res) => {
         const existingUser = await User.findOne({ username: newUsername.toLowerCase(), _id: { $ne: user._id } }).lean();
         if (existingUser) return res.status(400).json({ error: st('Это имя уже занято', detectLangReq(req)) });
 
-        // Проверяем хост, а не подстроку. Раньше https://evil.example/?x=localhost проходил.
+        
         if (avatarUrl && !isAllowedAvatarUrl(avatarUrl)) {
             return res.status(400).json({ error: st('Некорректный URL аватара', detectLangReq(req)) });
         }
         const finalAvatar = avatarUrl || user.avatar;
+        const renamed = newUsername !== oldUsername;
         user.username = newUsername;
         user.avatar = finalAvatar;
-        user.displayName = displayName ? displayName.substring(0, 30) : '';
-        user.bio = bio ? bio.substring(0, 100) : '';
+        
+        
+        if (displayName !== undefined) user.displayName = displayName ? displayName.substring(0, 30) : '';
+        if (bio !== undefined) user.bio = bio ? bio.substring(0, 100) : '';
         await user.save();
 
-        if (newUsername !== oldUsername) {
+        if (renamed) {
             const BlackList = mongoose.model('BlackList');
 
             const dialogs = await Dialog.find({ participants: oldUsername }).lean();
@@ -233,14 +236,18 @@ router.post('/auth/profile-update', authenticateToken, async (req, res) => {
             ]);
         }
 
-        const newToken = signToken(newUsername, user.role);
+        
+        
+        let newToken = null;
+        if (renamed) {
+            newToken = signToken(newUsername, user.role);
+            const device = req.headers['user-agent'] || 'Unknown Device';
+            const ip = getClientIp(req);
+            await addSession(newUsername, newToken, device, ip);
+            await User.updateOne({ username: newUsername }, { $pull: { sessions: { tokenHash: { $ne: hashToken(newToken) } } } });
+        }
 
-        const device = req.headers['user-agent'] || 'Unknown Device';
-        const ip = getClientIp(req);
-        await addSession(newUsername, newToken, device, ip);
-        await User.updateOne({ username: newUsername }, { $pull: { sessions: { tokenHash: { $ne: hashToken(newToken) } } } });
-
-        if (newUsername !== oldUsername) {
+        if (renamed) {
             const OAuthToken = require('../models/OAuthToken');
             const OAuthRequest = require('../models/OAuthRequest');
             const OAuthCode = require('../models/OAuthCode');
@@ -252,8 +259,8 @@ router.post('/auth/profile-update', authenticateToken, async (req, res) => {
         }
 
         const io = require('../socket/io').getIO();
-        io.emit('user_updated', { oldUsername, newUsername, avatarUrl: finalAvatar, displayName: user.displayName });
-        res.json({ success: true, newUsername, avatarUrl: finalAvatar, newToken, displayName: user.displayName, bio: user.bio });
+        if (io) io.emit('user_updated', { oldUsername, newUsername, avatarUrl: finalAvatar, displayName: user.displayName });
+        res.json({ success: true, newUsername, avatarUrl: finalAvatar, ...(newToken ? { newToken } : {}), displayName: user.displayName, bio: user.bio });
     } catch { res.status(500).json({ error: 'Update failed' }); }
 });
 

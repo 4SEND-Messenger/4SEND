@@ -4,9 +4,9 @@ const PreKey = require('../models/PreKey');
 const { authenticateToken } = require('../middleware/authenticateToken');
 const { keyLimiter } = require('../constants/limits');
 
-// Если тот же пользователь спрашивает ключи того же адресата повторно,
-// отдаём тот же одноразовый ключ. Раньше каждый запрос выжигал следующий,
-// и чужой аккаунт мог опустошить все prekeys жертвы простым циклом.
+
+
+
 const preKeyReuse = new Map();
 const PREKEY_REUSE_MS = 60 * 1000;
 const PREKEY_CACHE_MAX = 5000;
@@ -31,13 +31,32 @@ const reuseSet = (cacheKey, key) => {
     preKeyReuse.set(cacheKey, { key, at: Date.now() });
 };
 
-router.post('/api/keys/upload', authenticateToken, async (req, res) => {
+const isKeyString = (value, max) => typeof value === 'string' && value.length > 0 && value.length <= max;
+const MAX_ONE_TIME_PRE_KEYS = 200;
+
+router.post('/api/keys/upload', authenticateToken, keyLimiter, async (req, res) => {
     try {
         const username = req.user.username;
-        const { identityKey, signedPreKey, oneTimePreKeys, signingPublicKey } = req.body;
+        const { identityKey, signedPreKey, oneTimePreKeys, signingPublicKey } = req.body || {};
 
-        if (!identityKey || !signedPreKey || !signedPreKey.keyId || !signedPreKey.publicKey || !signedPreKey.signature) {
+        if (!isKeyString(identityKey, 1024) || !signedPreKey || !isKeyString(signedPreKey.publicKey, 1024)
+            || !isKeyString(signedPreKey.signature, 2048)) {
             return res.status(400).json({ error: 'Missing required key fields' });
+        }
+        if (signingPublicKey !== undefined && signingPublicKey !== null && !isKeyString(signingPublicKey, 1024)) {
+            return res.status(400).json({ error: 'Invalid signing key' });
+        }
+        if (oneTimePreKeys !== undefined && !Array.isArray(oneTimePreKeys)) {
+            return res.status(400).json({ error: 'Invalid one-time keys' });
+        }
+        const keys = Array.isArray(oneTimePreKeys) ? oneTimePreKeys : [];
+        
+        
+        if (keys.length > MAX_ONE_TIME_PRE_KEYS) {
+            return res.status(400).json({ error: 'Too many one-time keys' });
+        }
+        if (keys.some(k => !k || !Number.isFinite(k.keyId) || !isKeyString(k.publicKey, 1024))) {
+            return res.status(400).json({ error: 'Invalid one-time key' });
         }
 
         await PreKey.findOneAndUpdate(
@@ -51,7 +70,7 @@ router.post('/api/keys/upload', authenticateToken, async (req, res) => {
                     publicKey: signedPreKey.publicKey,
                     signature: signedPreKey.signature,
                 },
-                oneTimePreKeys: (oneTimePreKeys || []).map((k) => ({
+                oneTimePreKeys: keys.map((k) => ({
                     keyId: k.keyId,
                     publicKey: k.publicKey,
                     used: false,

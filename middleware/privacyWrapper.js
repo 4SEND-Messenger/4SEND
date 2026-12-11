@@ -14,9 +14,10 @@ const checkServerPrivacy = (owner, requester, type) => {
 const privacyWrapper = (req, res, next) => {
     const origJson = res.json;
     res.json = function(data) {
+        
+        
         let requester = null;
         if (req.user && req.user.username) requester = req.user.username.toLowerCase();
-        else if (req.query.me) requester = req.query.me.toLowerCase();
 
         if (requester && data && typeof data === 'object') {
             const cleanUser = (u) => {

@@ -3,7 +3,21 @@ const fs = require('fs');
 const path = require('path');
 const Message = require('../models/Message');
 const Reaction = require('../models/Reaction');
+const Room = require('../models/Room');
 const { getIO } = require('../socket/io');
+
+const notifyDeleted = async (io, msg, msgIdStr) => {
+    if (!msg.receiver || !msg.receiver.startsWith('room_')) {
+        io.to(msg.sender).to(msg.receiver).emit('msg_deleted', msgIdStr);
+        return;
+    }
+    
+    
+    const room = await Room.findOne({ roomId: msg.receiver }).select('members').lean();
+    const members = room && Array.isArray(room.members) ? room.members : [msg.sender];
+    const targets = new Set([...members, msg.sender]);
+    targets.forEach(name => io.to(name).emit('msg_deleted', msgIdStr));
+};
 
 const startMessageExpiryJob = () => {
     setInterval(async () => {
@@ -26,11 +40,12 @@ const startMessageExpiryJob = () => {
                     const msgIdStr = msg._id.toString();
                     await Message.deleteOne({ _id: msg._id });
                     await Reaction.deleteMany({ message_id: msg._id });
-                    io.to(msg.sender).to(msg.receiver).emit('msg_deleted', msgIdStr);
+                    if (io) await notifyDeleted(io, msg, msgIdStr);
                 }
             }
         } catch (err) {
             if (err.name === 'MissingSchemaError') return;
+            logError('jobs/messageExpiry', err);
         }
     }, 10000);
 };

@@ -1,3 +1,5 @@
+import { resolveToken } from '../services/api';
+
 const API_BASE = import.meta.env.VITE_API_URL ?? 'https://4send-messenger.hf.space';
 
 export interface LinkPreview {
@@ -12,10 +14,10 @@ const cache = new Map<string, LinkPreview | null>();
 export const fetchLinkPreview = async (url: string): Promise<LinkPreview | null> => {
   if (cache.has(url)) return cache.get(url) ?? null;
   try {
-    const token = localStorage.getItem('4send_token');
+    const token = await resolveToken();
     const res = await fetch(
       `${API_BASE}/api/link-preview?url=${encodeURIComponent(url)}`,
-      { headers: { Authorization: `Bearer ${token}` } },
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} },
     );
     if (!res.ok) {
       cache.set(url, null);

@@ -1,5 +1,6 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getMessaging, getToken, type Messaging } from 'firebase/messaging';
+import { resolveToken } from './api';
 
 interface FirebaseConfig {
   apiKey: string;
@@ -14,6 +15,26 @@ interface FirebaseConfig {
 let app: FirebaseApp | null = null;
 let messaging: Messaging | null = null;
 let initPromise: Promise<string | null> | null = null;
+
+
+const authHeaders = async (): Promise<Record<string, string>> => {
+  const token = await resolveToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
+const saveTokenToServer = async (token: string): Promise<void> => {
+  try {
+    const res = await fetch('/api/save-push-token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(await authHeaders()),
+      },
+      body: JSON.stringify({ token }),
+    });
+    if (!res.ok) console.warn('[push] save-push-token failed with', res.status);
+  } catch {}
+};
 
 async function loadConfig(): Promise<FirebaseConfig | null> {
   try {
@@ -58,10 +79,10 @@ function waitForGesture(): Promise<void> {
 async function ensurePermission(): Promise<boolean> {
   if (!('Notification' in window)) return false;
   if (Notification.permission === 'granted') return true;
-  // Chrome может молча отклонить prompt, вызванный без жеста пользователя,
-  // поэтому ждём первый клик/клавишу и только потом запрашиваем разрешение.
-  // Для 'denied' тоже делаем повторную попытку: старое отклонение могло
-  // произойти без жеста, а явный отказ пользователя requestPermission вернёт мгновенно.
+  
+  
+  
+  
   await waitForGesture();
   try {
     const result = await Notification.requestPermission();
@@ -74,7 +95,11 @@ async function ensurePermission(): Promise<boolean> {
 }
 
 export async function initPush(): Promise<string | null> {
-  if (initPromise) return initPromise;
+  if (initPromise) {
+    const token = await initPromise;
+    if (token) await saveTokenToServer(token);
+    return token;
+  }
   initPromise = (async () => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('Notification' in window)) {
       return null;
@@ -94,19 +119,7 @@ export async function initPush(): Promise<string | null> {
       });
       console.log('[push] getToken ->', token ? 'ok' : 'null');
       if (!token) return null;
-      try {
-        const res = await fetch('/api/save-push-token', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(localStorage.getItem('4send_token')
-              ? { Authorization: `Bearer ${localStorage.getItem('4send_token')}` }
-              : {}),
-          },
-          body: JSON.stringify({ token }),
-        });
-        if (!res.ok) console.warn('[push] save-push-token failed with', res.status);
-      } catch {}
+      await saveTokenToServer(token);
       return token;
     } catch (err) {
       console.warn('[push] init failed:', err);
@@ -116,19 +129,30 @@ export async function initPush(): Promise<string | null> {
   return initPromise;
 }
 
+
+export async function closeAllNotifications(): Promise<void> {
+  try {
+    if (!('serviceWorker' in navigator)) return;
+    const reg = await navigator.serviceWorker.ready;
+    const list = await reg.getNotifications();
+    for (const n of list) {
+      try { n.close(); } catch {}
+    }
+  } catch {}
+}
+
 export async function clearPushToken(): Promise<void> {
   try {
     await fetch('/api/save-push-token', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(localStorage.getItem('4send_token')
-          ? { Authorization: `Bearer ${localStorage.getItem('4send_token')}` }
-          : {}),
+        ...(await authHeaders()),
       },
       body: JSON.stringify({ token: '' }),
     });
   } catch {}
+  await closeAllNotifications();
 }
 
 export function updateAppBadge(total: number): void {

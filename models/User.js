@@ -9,7 +9,7 @@ const UserSchema = new mongoose.Schema({
     panicPassword: { type: String, default: null },
     avatar: { type: String, default: null },
     last_seen: { type: Date, default: Date.now },
-    pushToken: { type: String, default: null },
+    pushToken: { type: String, default: null, index: true },
     isVerified: { type: Boolean, default: false },
     role: { type: String, default: 'user', enum: ['user', 'admin', 'banned'] },
     privacy: { type: String, default: '{}' },
@@ -18,8 +18,8 @@ const UserSchema = new mongoose.Schema({
     archivePassword: { type: String, default: null },
     notificationRepeat: { type: Number, default: 5 },
     sessions: [{
-        // Новые сессии хранят только хеш токена. Поле token оставлено
-        // для старых записей и чистится миграцией при старте.
+        
+        
         tokenHash: { type: String, index: true },
         token: String,
         device: String,

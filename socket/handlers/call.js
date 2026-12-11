@@ -107,9 +107,10 @@ const handleCallEnd = async (socket, data) => {
     const target = String(data.target).toLowerCase();
     const call = activeCalls.get(caller) || activeCalls.get(target);
     const involved = call && (call.target === target || call.target === caller);
+    
+    if (!involved) return;
     const io = getIO();
     io.to(data.target).emit('call_ended');
-    if (!involved) return;
     try {
         activeCalls.delete(caller);
         activeCalls.delete(target);

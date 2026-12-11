@@ -216,6 +216,7 @@ export default function MessengerPage() {
   const [chatVerified, setChatVerified] = useState(false);
   const [isChatBlocked, setIsChatBlocked] = useState(false);
   const [copyRestricted, setCopyRestricted] = useState(false);
+  const [forwardRestricted, setForwardRestricted] = useState(false);
   const [screenshotFlash, setScreenshotFlash] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; msg: Message } | null>(null);
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
@@ -366,7 +367,7 @@ export default function MessengerPage() {
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const prevTargetRef = useRef<string | null>(null);
   const messagesRef = useRef<Message[]>(messages);
-  // Перезапрос открытого чата после переподключения сокета.
+  
   const resyncChatRef = useRef<(() => void) | null>(null);
   const lastHistoryFetchRef = useRef(0);
   messagesRef.current = messages;
@@ -1267,7 +1268,7 @@ export default function MessengerPage() {
             const currentMsgIds = messagesRef.current.map(m => m.id).filter(Boolean);
             const newMsgIds = new Set(decrypted.map(m => m.id).filter(Boolean));
             const currentById = new Map(messagesRef.current.filter(m => m.id).map(m => [m.id as string, m]));
-            // Раньше сверялись только id, поэтому правки текста не подхватывались.
+            
             const same = currentMsgIds.length === newMsgIds.size
               && currentMsgIds.every(id => newMsgIds.has(id))
               && decrypted.every(d => {
@@ -1327,7 +1328,7 @@ export default function MessengerPage() {
           return;
         }
         if (newTarget.startsWith('room_') || newTarget.includes('_group') || newTarget.includes('_channel')) {
-          const roomData = await api.get<{ name?: string; avatar?: string; type?: string; members?: string[]; memberDetails?: { username: string; displayName?: string; avatar?: string; isVerified?: boolean }[]; isVerified?: boolean; owner?: string; isPublic?: boolean; publicLink?: string; description?: string }>(`/api/room/${encodeURIComponent(newTarget)}`);
+          const roomData = await api.get<{ name?: string; avatar?: string; type?: string; members?: string[]; memberDetails?: { username: string; displayName?: string; avatar?: string; isVerified?: boolean }[]; isVerified?: boolean; owner?: string; isPublic?: boolean; publicLink?: string; description?: string; forwardRestriction?: boolean }>(`/api/room/${encodeURIComponent(newTarget)}`);
           if (prevTargetRef.current !== newTarget) return;
           if (roomData.name) setChatName(roomData.name);
           if (roomData.avatar) setChatAvatar(roomData.avatar);
@@ -1338,6 +1339,7 @@ export default function MessengerPage() {
           setRoomIsPublic(!!roomData.isPublic);
           setRoomPublicLink(roomData.publicLink || '');
           setRoomDescription(roomData.description || '');
+          setForwardRestricted(!!roomData.forwardRestriction);
           const mCount = roomData.members?.length || 1;
           setChatStatus(roomData.type === 'channel' ? `${mCount} ${t('подписчиков')}` : `${mCount} ${t('участников')}`);
           setChatStatusColor('#888');
@@ -1349,10 +1351,12 @@ export default function MessengerPage() {
             setIsChatBlocked(false);
             setChatStatus(t('сохранённые сообщения'));
             setChatStatusColor('#888');
+            setForwardRestricted(false);
           } else {
             const data = await api.get<any>(`/api/status/${encodeURIComponent(newTarget)}?me=${encodeURIComponent(meLower)}`);
             if (prevTargetRef.current !== newTarget) return;
             setCopyRestricted(!!data?.copyRestriction);
+            setForwardRestricted(!!data?.forwardRestriction);
             if (newTarget === '4send_system' || newTarget === '4send_help') {
               setChatName(newTarget === '4send_system' ? t('Системные уведомления') : t('Поддержка 4SEND'));
               setChatAvatar('/ico.png');
@@ -1459,6 +1463,20 @@ export default function MessengerPage() {
     }
     if (ids.length === 0) return;
 
+    const anyEncrypted = ids.some(id =>
+      messagesRef.current.some(m => (m.id || m.tempId) === id && !!m.is_encrypted)
+    );
+    if (anyEncrypted) {
+      showToast(t('Зашифрованное сообщение нельзя переслать'), true);
+      setShowForwardModal(false);
+      return;
+    }
+    if (forwardRestricted) {
+      showToast(t('Пересылка из этого чата запрещена'), true);
+      setShowForwardModal(false);
+      return;
+    }
+
     ids.forEach(id => {
       socket.emit('forward_message', { msgId: id, fromUser: me, toUser });
     });
@@ -1495,7 +1513,7 @@ export default function MessengerPage() {
       setMultiSelectMode(false);
     }
     showToast(t('Сообщение переслано'), 'success');
-  }, [forwardMsg, me, multiSelectMode, selectedMsgIds, target, showToast, t, handleSelectChat, addMessage, cacheMessages, messagesRef, contacts]);
+  }, [forwardMsg, me, multiSelectMode, selectedMsgIds, target, showToast, t, handleSelectChat, addMessage, cacheMessages, messagesRef, contacts, forwardRestricted]);
 
   const handleDownloadFile = useCallback(() => {
     if (!contextMenu?.msg?.fileUrl) return;
@@ -1549,6 +1567,17 @@ export default function MessengerPage() {
     const msg = contextMenu.msg;
     const toUser = me;
 
+    if (msg.is_encrypted) {
+      showToast(t('Зашифрованное сообщение нельзя переслать'), true);
+      closeContextMenu();
+      return;
+    }
+    if (forwardRestricted) {
+      showToast(t('Пересылка из этого чата запрещена'), true);
+      closeContextMenu();
+      return;
+    }
+
     socket.emit('forward_message', { msgId: msg.id, fromUser: me, toUser });
 
     const originalContact = contacts.find(c => c.username.toLowerCase() === msg.sender.toLowerCase());
@@ -1572,7 +1601,7 @@ export default function MessengerPage() {
 
     closeContextMenu();
     showToast(t('Сохранено в избранное'), 'success');
-  }, [me, contextMenu, contacts, t, target, handleSelectChat, addMessage, cacheMessages, messagesRef, closeContextMenu, showToast]);
+  }, [me, contextMenu, contacts, t, target, handleSelectChat, addMessage, cacheMessages, messagesRef, closeContextMenu, showToast, forwardRestricted]);
 
   const handleCopyText = useCallback(() => {
     if (contextMenu?.msg?.text) {
@@ -1757,8 +1786,8 @@ export default function MessengerPage() {
     const onSocketConnect = () => {
       socket.emit('join', meLower);
       socket.emit('request_privacy_sync');
-      // После обрыва события (правки, удаления) теряются. Без этого
-      // изменения появлялись только после перезагрузки страницы.
+      
+      
       if (Date.now() - lastHistoryFetchRef.current > 3000) resyncChatRef.current?.();
     };
     socket.on('connect', onSocketConnect);
@@ -1783,7 +1812,7 @@ export default function MessengerPage() {
       const curTargetStripped = stripSecret(target).toLowerCase();
       const prevStripped = stripSecret(prevTargetRef.current).toLowerCase();
 
-      // Stale handler — target already changed, skip in-chat processing
+      
       if (curTarget && prevTargetRef.current && curTarget !== prevTargetRef.current) {
         const chatUser = s === myId ? r : s;
         setContacts(prev => upsertContact(prev, chatUser, {
@@ -1988,11 +2017,11 @@ export default function MessengerPage() {
       let nextText = typeof data.text === 'string' ? data.text : '';
       if (isEnc && data.encrypted_text) {
         try {
-          // Старый расшифрованный текст лежал в кеше под этим id — убираем, чтобы прочитать новый.
+          
           forgetDecrypted(data.id);
           const processed = await processIncoming(data as Parameters<typeof processIncoming>[0]) as { text?: string; e2ee_failed?: boolean };
           if (processed && !processed.e2ee_failed && typeof processed.text === 'string') nextText = processed.text;
-        } catch { /* оставляем прежний текст */ }
+        } catch {  }
       }
 
       messagesRef.current = messagesRef.current.map(m =>
@@ -2010,16 +2039,16 @@ export default function MessengerPage() {
           : msg.sender?.toLowerCase();
         if (contactUser) {
           setContacts(prevContacts => updateContact(prevContacts, contactUser, c => ({ ...c, lastText: nextText || c.lastText })));
-          // Кеш чата всегда под именем собеседника. Раньше для получателя ключом
-          // становилось его собственное имя, и кеш чата ломался.
+          
+          
           cacheMessages(contactUser, updated);
         }
       }
     };
 
     const onMsgDeleted = (payload: string | { id?: string; receiver?: string }) => {
-      // Сервер присылает просто строку с id, а не объект. Раньше удалённое
-      // сообщение пропадало только после перезагрузки.
+      
+      
       const id = typeof payload === 'string' ? payload : payload?.id;
       if (!id) return;
       setDeletingMsgIds(prev => new Set(prev).add(id));
@@ -3156,7 +3185,7 @@ export default function MessengerPage() {
               {t('Копировать')}
             </div>
           )}
-          {!copyRestricted && (
+          {!copyRestricted && !forwardRestricted && (
             <div className={styles.ctxMenuItem} onClick={handleForward}>
               <svg viewBox="0 0 24 24" className={styles.ctxMenuIcon}><path d="M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z" /></svg>
               {t('Переслать')}

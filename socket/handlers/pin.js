@@ -10,9 +10,12 @@ const { getIO } = require('../io');
 
 const normalizePinType = (type) => (type === 'both' ? 'both' : 'me');
 
-const handlePinRequest = async (socket, { messageId, chatId, type, textPreview }) => {
+const handlePinRequest = async (socket, data = {}) => {
+    const { messageId, type } = data;
+    const textPreview = typeof data.textPreview === 'string' ? data.textPreview : '';
+    if (typeof data.chatId !== 'string') return;
     const pinnerId = socket.username.toLowerCase();
-    const r = chatId.toLowerCase();
+    const r = data.chatId.toLowerCase();
     try {
         const query = mongoose.Types.ObjectId.isValid(messageId) ? { _id: messageId } : { tempId: messageId };
         const msg = await Message.findOne(query).lean();
@@ -51,9 +54,11 @@ const handlePinRequest = async (socket, { messageId, chatId, type, textPreview }
     } catch (e) { logError('socket/handlers/pin', e); }
 };
 
-const handleUnpinRequest = async (socket, { messageId, chatId }) => {
+const handleUnpinRequest = async (socket, data = {}) => {
+    const { messageId } = data;
+    if (typeof data.chatId !== 'string') return;
     const pinnerId = socket.username.toLowerCase();
-    const r = chatId.toLowerCase();
+    const r = data.chatId.toLowerCase();
     try {
         const query = mongoose.Types.ObjectId.isValid(messageId) ? { _id: messageId } : { tempId: messageId };
         const msg = await Message.findOne(query).lean();

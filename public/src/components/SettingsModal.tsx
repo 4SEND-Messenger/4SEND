@@ -3,6 +3,7 @@ import { useAuthContext } from '../context/AuthContext';
 import { useUI } from '../context/UIContext';
 import { useI18n } from '../hooks/useI18n';
 import { saveCurrentAccount } from '../services/storage';
+import { resolveToken } from '../services/api';
 import styles from './SettingsModal.module.css';
 
 const AvatarCropper = lazy(() => import('./AvatarCropper'));
@@ -71,7 +72,7 @@ export default function SettingsModal({ onClose }: Props) {
   useEffect(() => {
     const fetchProfile = async () => {
       try {
-        const token = localStorage.getItem('4send_token');
+        const token = await resolveToken();
         const res = await fetch(`/api/status/${me}?me=${me}`, { headers: { Authorization: `Bearer ${token}` } });
         if (res.ok) {
           const data = await res.json();
@@ -95,7 +96,7 @@ export default function SettingsModal({ onClose }: Props) {
     }
     setUsernameStatus('checking');
     try {
-      const token = localStorage.getItem('4send_token');
+      const token = await resolveToken();
       const res = await fetch(`/api/check-username?username=${encodeURIComponent(trimmed)}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -143,7 +144,7 @@ export default function SettingsModal({ onClose }: Props) {
 
     setSaving(true);
     try {
-      const token = localStorage.getItem('4send_token');
+      const token = await resolveToken();
       const fd = new FormData();
       fd.append('file', cropped);
       const uploadRes = await fetch('/upload', {
@@ -185,7 +186,7 @@ export default function SettingsModal({ onClose }: Props) {
     if (!newName.trim()) { showToast(t('Введите имя'), true); return; }
     setSaving(true);
     try {
-      const token = localStorage.getItem('4send_token');
+      const token = await resolveToken();
 
       let avatarUrl: string | null = null;
       if (selectedFile) {

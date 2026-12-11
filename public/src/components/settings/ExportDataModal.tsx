@@ -4,6 +4,7 @@ import { useI18n, translate } from '../../hooks/useI18n';
 import { useAuthContext } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
 import { getCachedMessages } from '../../utils/db';
+import { resolveToken } from '../../services/api';
 import type { Message } from '../../types/message';
 import styles from './ExportDataModal.module.css';
 
@@ -118,7 +119,7 @@ async function fetchAsBase64(url: string, signal?: AbortSignal): Promise<{ base6
   } catch {
     try {
       const proxyUrl = `/api/proxy-download?url=${encodeURIComponent(url)}`;
-      const token = localStorage.getItem('4send_token');
+      const token = await resolveToken();
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
       const res = await fetch(proxyUrl, { headers, signal });

@@ -1,9 +1,13 @@
 const corsHeaders = (req, res, next) => {
-    // Токен передаётся в заголовке Authorization, а не в cookie,
-    // поэтому * не даёт чужому сайту доступа к аккаунту без токена.
+    
+    
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Language');
+    
+    
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Language, X-Client, X-Platform, X-App-Version');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Length, Content-Type');
+    res.setHeader('Access-Control-Max-Age', '86400');
     if (req.method === 'OPTIONS') return res.sendStatus(200);
     next();
 };
@@ -22,8 +26,8 @@ const securityHeaders = (req, res, next) => {
     next();
 };
 
-// WebSocket разрешаем только на свой хост. Раньше стояло "wss:", и это
-// разрешало соединение с любым сервером (удобно для вывода данных).
+
+
 const buildWsOrigin = () => {
     const base = String(process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
     if (!base) return '';
@@ -35,8 +39,8 @@ const buildWsOrigin = () => {
     }
 };
 
-// Часть браузеров (старые Safari) не считает 'self' разрешением на WebSocket.
-// Поэтому адрес ws добавляем явно: из PUBLIC_BASE_URL или из самого запроса.
+
+
 const buildWsOriginFromRequest = (req) => {
     const host = req.get('host');
     if (!host) return '';

@@ -132,10 +132,13 @@ export const useAuth = () => {
   };
 
   const logout = async () => {
+    
+    
+    
+    await clearPushToken().catch(() => {});
     try {
       await api.post('/auth/logout', {});
     } catch {}
-    await clearPushToken().catch(() => {});
     localStorage.clear();
     loadAuth();
   };

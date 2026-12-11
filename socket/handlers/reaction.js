@@ -5,8 +5,9 @@ const Room = require('../../models/Room');
 const Reaction = require('../../models/Reaction');
 const { getIO } = require('../io');
 
-const handleSetReaction = async (socket, { msgId, emoji, receiver }) => {
+const handleSetReaction = async (socket, data = {}) => {
     try {
+        const { msgId, emoji } = data;
         const myId = socket.username;
         if (!myId || !msgId) return;
 
@@ -38,8 +39,14 @@ const handleSetReaction = async (socket, { msgId, emoji, receiver }) => {
         ]);
         const formattedReactions = reactions.map(r => ({ emoji: r._id, count: r.count }));
 
+        
+        
         const io = getIO();
-        io.to(myId).to(receiver).emit('update_msg_reactions', { msgId: realMsgId, reactions: formattedReactions });
+        if (msg.receiver.startsWith('room_')) {
+            io.to(msg.receiver).emit('update_msg_reactions', { msgId: realMsgId, reactions: formattedReactions });
+        } else {
+            io.to(msg.sender).to(msg.receiver).emit('update_msg_reactions', { msgId: realMsgId, reactions: formattedReactions });
+        }
     } catch (e) { logError('socket/handlers/reaction', e); }
 };
 

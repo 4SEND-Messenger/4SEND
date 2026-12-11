@@ -1,3 +1,4 @@
+const { logError } = require('../../utils/logError');
 const mongoose = require('mongoose');
 const Message = require('../../models/Message');
 const Room = require('../../models/Room');
@@ -39,7 +40,7 @@ const handleSetReaction = async (socket, { msgId, emoji, receiver }) => {
 
         const io = getIO();
         io.to(myId).to(receiver).emit('update_msg_reactions', { msgId: realMsgId, reactions: formattedReactions });
-    } catch {}
+    } catch (e) { logError('socket/handlers/reaction', e); }
 };
 
 module.exports = { handleSetReaction };

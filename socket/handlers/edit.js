@@ -1,3 +1,4 @@
+const { logError } = require('../../utils/logError');
 const mongoose = require('mongoose');
 const Message = require('../../models/Message');
 const Dialog = require('../../models/Dialog');
@@ -50,7 +51,7 @@ const handleDeleteMsg = async (socket, id) => {
                 io.to(msg.sender).to(msg.receiver).emit('msg_deleted', msg._id.toString());
             }
         }
-    } catch {}
+    } catch (e) { logError('socket/handlers/edit', e); }
 };
 
 const MAX_EDIT_LENGTH = 1000;
@@ -125,7 +126,12 @@ const handleEditMsg = async (socket, data) => {
         } else {
             io.to(msg.sender).to(msg.receiver).emit('msg_updated', payload);
         }
-    } catch {}
+    } catch (e) {
+        logError('socket/handlers/edit', e);
+        try {
+            socket.emit('error_message', { text: st('Не удалось изменить сообщение.', detectLang(socket)) });
+        } catch { /* сокет уже закрыт */ }
+    }
 };
 
 module.exports = { handleDeleteMsg, handleEditMsg };

@@ -1,3 +1,4 @@
+const { logError } = require('../utils/logError');
 const { getIO } = require('./io');
 
 // Отключает сокеты пользователя, у которых raw-токен проходит проверку.
@@ -8,8 +9,8 @@ const kickSessions = (username, predicate) => {
     for (const [, s] of io.sockets.sockets) {
         if (s.username !== username) continue;
         if (predicate && !predicate(s.authToken)) continue;
-        try { s.emit('session_revoked'); } catch {}
-        setTimeout(() => { try { s.disconnect(true); } catch {} }, 50);
+        try { s.emit('session_revoked'); } catch (e) { logError('socket/kick', e); }
+        setTimeout(() => { try { s.disconnect(true); } catch (e) { logError('socket/kick', e); } }, 50);
     }
 };
 
@@ -21,8 +22,8 @@ const kickHashes = (username, predicate) => {
     for (const [, s] of io.sockets.sockets) {
         if (s.username !== username) continue;
         if (predicate && !predicate(s.authTokenHash)) continue;
-        try { s.emit('session_revoked'); } catch {}
-        setTimeout(() => { try { s.disconnect(true); } catch {} }, 50);
+        try { s.emit('session_revoked'); } catch (e) { logError('socket/kick', e); }
+        setTimeout(() => { try { s.disconnect(true); } catch (e) { logError('socket/kick', e); } }, 50);
     }
 };
 

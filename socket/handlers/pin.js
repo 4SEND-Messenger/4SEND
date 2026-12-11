@@ -1,3 +1,4 @@
+const { logError } = require('../../utils/logError');
 const mongoose = require('mongoose');
 const Message = require('../../models/Message');
 const Room = require('../../models/Room');
@@ -47,7 +48,7 @@ const handlePinRequest = async (socket, { messageId, chatId, type, textPreview }
             let preview = textPreview.length > 20 ? textPreview.substring(0, 20) + '...' : textPreview;
             await broadcastSystemAction(pinnerId, r, `${st('закрепил(а)', detectLang(socket))} «${preview}»`);
         }
-    } catch {}
+    } catch (e) { logError('socket/handlers/pin', e); }
 };
 
 const handleUnpinRequest = async (socket, { messageId, chatId }) => {
@@ -88,7 +89,7 @@ const handleUnpinRequest = async (socket, { messageId, chatId }) => {
         if (affectedShared) {
             await broadcastSystemAction(pinnerId, r, `${st('открепил(а) сообщение', detectLang(socket))}`);
         }
-    } catch {}
+    } catch (e) { logError('socket/handlers/pin', e); }
 };
 
 module.exports = { handlePinRequest, handleUnpinRequest };

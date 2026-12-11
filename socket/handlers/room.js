@@ -1,3 +1,4 @@
+const { logError } = require('../../utils/logError');
 const Room = require('../../models/Room');
 const Message = require('../../models/Message');
 const Pin = require('../../models/Pin');
@@ -34,7 +35,7 @@ const handleCreateRoom = async (socket, data) => {
         });
         const io = getIO();
         io.to(socket.username).emit('update_chat_list');
-    } catch {}
+    } catch (e) { logError('socket/handlers/room', e); }
 };
 
 const handleUpdateRoom = async (socket, data) => {
@@ -67,7 +68,7 @@ const handleUpdateRoom = async (socket, data) => {
         const io = getIO();
         room.members.forEach(m => io.to(m).emit('update_chat_list'));
         socket.emit('room_updated', data.roomId);
-    } catch {}
+    } catch (e) { logError('socket/handlers/room', e); }
 };
 
 const handleJoinPublicRoom = async (socket, id) => {
@@ -78,7 +79,7 @@ const handleJoinPublicRoom = async (socket, id) => {
         const io = getIO();
         io.to(socket.username).emit('update_chat_list');
         socket.emit('room_joined', room.roomId);
-    } catch {}
+    } catch (e) { logError('socket/handlers/room', e); }
 };
 
 const handleRequestJoinRoom = async (socket, id) => {
@@ -87,7 +88,7 @@ const handleRequestJoinRoom = async (socket, id) => {
         if (!room || room.members.includes(socket.username) || room.joinRequests.includes(socket.username)) return;
         await Room.updateOne({ _id: room._id }, { $push: { joinRequests: socket.username } });
         socket.emit('join_requested', room.roomId);
-    } catch {}
+    } catch (e) { logError('socket/handlers/room', e); }
 };
 
 const handleJoinRequest = async (socket, { roomId, user, approve }) => {
@@ -103,7 +104,7 @@ const handleJoinRequest = async (socket, { roomId, user, approve }) => {
             io.to(user).emit('room_joined', roomId);
         }
         socket.emit('request_handled', { roomId, user });
-    } catch {}
+    } catch (e) { logError('socket/handlers/room', e); }
 };
 
 const handleLeaveRoom = async (socket, roomId) => {
@@ -120,7 +121,7 @@ const handleLeaveRoom = async (socket, roomId) => {
             await Room.updateOne({ roomId }, { $pull: { members: socket.username } });
             io.to(socket.username).emit('update_chat_list');
         }
-    } catch {}
+    } catch (e) { logError('socket/handlers/room', e); }
 };
 
 const handleRemoveMember = async (socket, { roomId, user }) => {
@@ -131,7 +132,7 @@ const handleRemoveMember = async (socket, { roomId, user }) => {
         const io = getIO();
         io.to(user).emit('update_chat_list');
         io.to(socket.username).emit('member_removed', { roomId, user });
-    } catch {}
+    } catch (e) { logError('socket/handlers/room', e); }
 };
 
 module.exports = {

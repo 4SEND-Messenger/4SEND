@@ -1,3 +1,4 @@
+const { logError } = require('../../utils/logError');
 const Room = require('../../models/Room');
 const { getIO } = require('../io');
 
@@ -15,7 +16,7 @@ const handleTyping = async (socket, data) => {
                     }
                 });
             }
-        } catch {}
+        } catch (e) { logError('socket/handlers/typing', e); }
     } else {
         socket.to(data.receiver).emit('is_typing', { sender: data.sender, isVoice: data.isVoice || false, isVideo: data.isVideo || false, stop: data.stop });
     }

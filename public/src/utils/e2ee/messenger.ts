@@ -61,6 +61,16 @@ export function cacheOwnMessagePlaintext(tempId: string, text: string): void {
   cacheDecrypted(tempId, text);
 }
 
+export class E2EEUnavailableError extends Error {
+  constructor(message = 'E2EE session is not available') {
+    super(message);
+    this.name = 'E2EEUnavailableError';
+  }
+}
+
+// Раньше при любой ошибке возвращался пустой объект, и сообщение
+// уходило в секретный чат открытым текстом. Теперь без шифрования
+// отправка не происходит.
 export async function prepareOutgoing(
   text: string,
   receiver: string
@@ -68,7 +78,19 @@ export async function prepareOutgoing(
   const lower = (receiver || '').toLowerCase();
   if (!lower.startsWith(SECRET_PREFIX)) return {};
   const contact = lower.slice(SECRET_PREFIX.length);
-  if (!cachedHasSession(contact)) return {};
+
+  let has = cachedHasSession(contact);
+  if (!has) {
+    // Кеш сессий живёт в памяти и пуст сразу после перезагрузки страницы.
+    // Спрашиваем хранилище, иначе первое сообщение ушло бы без шифрования.
+    try {
+      has = await e2ee.hasSession(contact);
+    } catch {
+      has = false;
+    }
+    if (has) updateSessionCache(contact, true);
+  }
+  if (!has) throw new E2EEUnavailableError('No session for ' + contact);
 
   try {
     const encrypted = await e2ee.encryptMessage(contact, text);
@@ -79,8 +101,8 @@ export async function prepareOutgoing(
       encrypted_nonce: encrypted.nonce,
       encrypted_ratchet_index: encrypted.ratchetIndex,
     };
-  } catch {
-    return {};
+  } catch (err) {
+    throw new E2EEUnavailableError((err as Error)?.message || 'Encrypt failed');
   }
 }
 

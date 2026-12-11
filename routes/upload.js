@@ -1,3 +1,4 @@
+const { logError } = require('../utils/logError');
 const express = require('express');
 const router = express.Router();
 const multer = require('multer');
@@ -66,7 +67,7 @@ const processMedia = async (safePath, ext) => {
         return safePath;
     }
     if (ext === '.svg') {
-        try { await sanitizeSvg(safePath); } catch {}
+        try { await sanitizeSvg(safePath); } catch (e) { logError('routes/upload', e); }
         return safePath;
     }
     if (extList.audio.includes(ext) || extList.video.includes(ext)) {

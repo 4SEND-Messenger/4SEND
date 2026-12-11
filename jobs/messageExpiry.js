@@ -1,3 +1,4 @@
+const { logError } = require('../utils/logError');
 const fs = require('fs');
 const path = require('path');
 const Message = require('../models/Message');
@@ -18,7 +19,7 @@ const startMessageExpiryJob = () => {
                         const cleanPath = msg.fileUrl.startsWith('/') ? msg.fileUrl.substring(1) : msg.fileUrl;
                         const filePath = path.join(process.cwd(), cleanPath);
                         if (fs.existsSync(filePath)) {
-                            try { fs.unlinkSync(filePath); } catch {}
+                            try { fs.unlinkSync(filePath); } catch (e) { logError('jobs/messageExpiry', e); }
                         }
                     }
 

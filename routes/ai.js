@@ -1,3 +1,4 @@
+const { logError } = require('../utils/logError');
 const express = require('express');
 const router = express.Router();
 const axios = require('axios');
@@ -99,7 +100,7 @@ router.post('/api/summarize-voice', authenticateToken, aiLimiter, async (req, re
                             try {
                                 geminiRes = await callGemini(fb, key, payload, 30000);
                                 if (geminiRes) { modelToUse = fb; break; }
-                            } catch {}
+                            } catch (e) { logError('routes/ai', e); }
                         }
                         if (!geminiRes) throw new Error('all models failed');
                     }

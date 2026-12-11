@@ -1,3 +1,4 @@
+const { logError } = require('../utils/logError');
 const User = require('../models/User');
 const Message = require('../models/Message');
 const Dialog = require('../models/Dialog');
@@ -189,7 +190,7 @@ const sendOAuthCode = async (username, appName, code, device, ip, lang = 'ru') =
             android: { notification: { channelId: '4send_channel', priority: 'high', sound: 'default', icon: '/ico.png' } },
             webpush: { notification: { icon: '/ico.png', badge: '/ico.png' } }
         });
-    } catch {}
+    } catch (e) { logError('services/notification', e); }
 };
 
 const sendInternalNotification = async (text) => {

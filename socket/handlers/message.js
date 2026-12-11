@@ -1,3 +1,4 @@
+const { logError } = require('../../utils/logError');
 const User = require('../../models/User');
 const Message = require('../../models/Message');
 const Dialog = require('../../models/Dialog');
@@ -243,7 +244,7 @@ const handleChatMessage = async (socket, data) => {
                     return acc + (Number(raw) || 0);
                 }, 0);
                 if (sum > 0) totalUnread = sum;
-            } catch {}
+            } catch (e) { logError('socket/handlers/message', e); }
 
             const message = {
                 data: {
@@ -274,7 +275,7 @@ const handleChatMessage = async (socket, data) => {
             await sendPushNotification(r, message);
         }
     } catch (e) {
-        try { socket.emit('error_message', { text: st('Ошибка отправки сообщения.', detectLang(socket)), tempId: data.tempId || null }); } catch {}
+        try { socket.emit('error_message', { text: st('Ошибка отправки сообщения.', detectLang(socket)), tempId: data.tempId || null }); } catch (e) { logError('socket/handlers/message', e); }
     }
 };
 

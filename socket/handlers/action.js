@@ -1,3 +1,4 @@
+const { logError } = require('../../utils/logError');
 const ChatAction = require('../../models/ChatAction');
 
 const handleToggleAction = async (socket, user, contact, type) => {
@@ -13,7 +14,7 @@ const handleToggleAction = async (socket, user, contact, type) => {
         }
         if (type === 'mute') socket.emit('mute_confirmed');
         if (type !== 'mute') socket.emit('update_chat_list');
-    } catch {}
+    } catch (e) { logError('socket/handlers/action', e); }
 };
 
 module.exports = { handleToggleAction };

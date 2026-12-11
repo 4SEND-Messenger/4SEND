@@ -1,3 +1,4 @@
+const { logError } = require('../utils/logError');
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const Room = require('../models/Room');
@@ -38,7 +39,7 @@ const addSession = async (username, token, device, ip) => {
             kind: 'messenger'
         });
         await user.save();
-    } catch {}
+    } catch (e) { logError('services/auth', e); }
 };
 
 const addOAuthSession = async ({ username, token, sessionId, device, ip, clientId, clientName, scopes }) => {
@@ -84,7 +85,7 @@ const revokeOAuthSession = async (username, sessionId) => {
     try {
         await User.updateOne({ username }, { $pull: { sessions: { sessionId } } });
         await OAuthToken.deleteMany({ username, sessionId });
-    } catch {}
+    } catch (e) { logError('services/auth', e); }
 };
 
 const revokeOAuthToken = async (username, token) => {
@@ -98,7 +99,7 @@ const revokeOAuthToken = async (username, token) => {
         } else {
             await OAuthToken.deleteOne({ accessTokenHash: hashToken(token) });
         }
-    } catch {}
+    } catch (e) { logError('services/auth', e); }
 };
 
 const revokeOAuthTokens = async (username, clientId = null) => {
@@ -113,7 +114,7 @@ const revokeOAuthTokens = async (username, clientId = null) => {
             if (sessionIds.length > 0) await OAuthToken.deleteMany({ username, sessionId: { $in: sessionIds } });
         }
         await OAuthToken.deleteMany(query);
-    } catch {}
+    } catch (e) { logError('services/auth', e); }
 };
 
 const revokeOAuthAppSessions = async (clientId) => {
@@ -130,7 +131,7 @@ const revokeOAuthAppSessions = async (clientId) => {
             OAuthCode.deleteMany({ clientId }),
             OAuthRequest.deleteMany({ clientId })
         ]);
-    } catch {}
+    } catch (e) { logError('services/auth', e); }
 };
 
 const nukeUserAccount = async (username) => {

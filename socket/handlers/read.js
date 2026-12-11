@@ -1,3 +1,4 @@
+const { logError } = require('../../utils/logError');
 const Message = require('../../models/Message');
 const Dialog = require('../../models/Dialog');
 const Room = require('../../models/Room');
@@ -42,7 +43,7 @@ const handleMarkRead = async (socket, { sender, receiver, isRoom }) => {
             io.to(s).emit('messages_read', { sender: s, reader: r, by: r });
             io.to(r).emit('update_chat_list');
         }
-    } catch {}
+    } catch (e) { logError('socket/handlers/read', e); }
 };
 
 const handleClearHistory = async (socket, { user, contact }) => {
@@ -56,7 +57,7 @@ const handleClearHistory = async (socket, { user, contact }) => {
 
         const io = getIO();
         io.to(me).to(contact).emit('update_chat_list');
-    } catch {}
+    } catch (e) { logError('socket/handlers/read', e); }
 };
 
 module.exports = { handleMarkRead, handleClearHistory };

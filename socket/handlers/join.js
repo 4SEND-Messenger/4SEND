@@ -1,3 +1,4 @@
+const { logError } = require('../../utils/logError');
 const User = require('../../models/User');
 const { getIO, onlineUsers } = require('../io');
 
@@ -15,7 +16,7 @@ const handleJoin = async (socket, clientUser) => {
         socket.emit('update_chat_list');
         const io = getIO();
         io.emit('online_list', Array.from(onlineUsers));
-    } catch {}
+    } catch (e) { logError('socket/handlers/join', e); }
 };
 
 const handleDisconnect = async (socket) => {
@@ -26,7 +27,7 @@ const handleDisconnect = async (socket) => {
             io.emit('user_status_update', { username: socket.username });
             onlineUsers.delete(socket.username);
             io.emit('online_list', Array.from(onlineUsers));
-        } catch {}
+        } catch (e) { logError('socket/handlers/join', e); }
     }
 };
 

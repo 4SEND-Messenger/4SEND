@@ -1,3 +1,4 @@
+const { logError } = require('./logError');
 const Message = require('../models/Message');
 const Dialog = require('../models/Dialog');
 
@@ -43,7 +44,7 @@ const updateDialogLastMessage = async (dialogId) => {
                 }
             );
         }
-    } catch {}
+    } catch (e) { logError('utils/dialog', e); }
 };
 
 module.exports = { getDialogId, updateDialogLastMessage };

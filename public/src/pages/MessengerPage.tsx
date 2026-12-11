@@ -100,6 +100,7 @@ import { messageRetryQueue } from '../utils/messageRetry';
 import SendFailureIndicator from '../components/chat/SendFailureIndicator';
 import type { Message } from '../types/message';
 import { prepareOutgoing, processIncoming, processBatch, updateSessionCache, cacheOwnMessagePlaintext, forgetDecrypted, SECRET_PREFIX, stripSecret } from '../utils/e2ee/messenger';
+import type { E2EEMessageFields } from '../utils/e2ee/messenger';
 import { getFolders, getFolderForChat, addChatToFolder, removeChatFromFolder, isFoldersEnabled, FOLDER_ICONS } from '../utils/folders';
 import styles from './MessengerPage.module.css';
 import { Menu, Plus, Search, ArrowBack, FilledSearch, MoreVert, ArrowUp, ArrowDown, RoundedChatBubble, Attach, Emoji, Mic, Send, Forward, Copy, Reply, Pin, Edit, Trash, Phone } from '../utils/svg';
@@ -450,7 +451,13 @@ export default function MessengerPage() {
     if (editingMsgId) {
       const textChanged = text !== editingMsgText;
       if (textChanged) {
-        const e2eeFields = await prepareOutgoing(text, target || '');
+        let e2eeFields: E2EEMessageFields = {};
+        try {
+          e2eeFields = await prepareOutgoing(text, target || '');
+        } catch {
+          showToast(t('Не удалось зашифровать сообщение. Секретный чат пока недоступен.'), true);
+          return;
+        }
         socket.emit('edit_msg', {
           id: editingMsgId,
           newText: text,
@@ -524,7 +531,15 @@ export default function MessengerPage() {
 
     const tempId = 'temp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
 
-    const e2eeFields = isSecretView ? await prepareOutgoing(text, target) : {};
+    let e2eeFields: E2EEMessageFields = {};
+    if (isSecretView) {
+      try {
+        e2eeFields = await prepareOutgoing(text, target || '');
+      } catch {
+        showToast(t('Не удалось зашифровать сообщение. Секретный чат пока недоступен.'), true);
+        return;
+      }
+    }
 
     if (e2eeFields.is_encrypted) {
       cacheOwnMessagePlaintext(tempId, text);
@@ -2002,22 +2017,29 @@ export default function MessengerPage() {
       }
     };
 
-    const onMsgDeleted = (data: { id: string; receiver?: string }) => {
-      if (!data?.id) return;
-      setDeletingMsgIds(prev => new Set(prev).add(data.id));
+    const onMsgDeleted = (payload: string | { id?: string; receiver?: string }) => {
+      // Сервер присылает просто строку с id, а не объект. Раньше удалённое
+      // сообщение пропадало только после перезагрузки.
+      const id = typeof payload === 'string' ? payload : payload?.id;
+      if (!id) return;
+      setDeletingMsgIds(prev => new Set(prev).add(id));
       setTimeout(() => {
-        setMessages(prev => {
-          const remaining = prev.filter(m => m.id !== data.id);
-          const cacheKey = data.receiver || target;
-          if (cacheKey) cacheMessages(cacheKey, remaining);
-          if (remaining.length === 0) {
-            requestAnimationFrame(() => {
-              requestAnimationFrame(() => { scrollToBottom(false, true); });
-            });
-          }
-          return remaining;
-        });
-        setDeletingMsgIds(prev => { const next = new Set(prev); next.delete(data.id); return next; });
+        const remaining = messagesRef.current.filter(m => m.id !== id);
+        messagesRef.current = remaining;
+        setMessages(remaining);
+
+        const removed = messagesRef.current.length ? messagesRef.current[0] : null;
+        const peer = removed
+          ? ((removed.sender || '').toLowerCase() === meLower ? removed.receiver : removed.sender)
+          : stripSecret(target);
+        if (peer) cacheMessages(peer.toLowerCase(), remaining);
+
+        if (remaining.length === 0) {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => { scrollToBottom(false, true); });
+          });
+        }
+        setDeletingMsgIds(prev => { const next = new Set(prev); next.delete(id); return next; });
       }, 300);
     };
 
@@ -2393,7 +2415,16 @@ export default function MessengerPage() {
       const delay = sendAt.getTime() - Date.now();
       const doSend = async () => {
         const socket = getSocket();
-        const e2eeFields = chat.startsWith(SECRET_PREFIX) ? await prepareOutgoing(sched.text, chat) : {};
+        let e2eeFields: E2EEMessageFields = {};
+        if (chat.startsWith(SECRET_PREFIX)) {
+          try {
+            e2eeFields = await prepareOutgoing(sched.text, chat);
+          } catch {
+            showToast(t('Не удалось зашифровать отложенное сообщение. Оно не отправлено.'), true);
+            setScheduledMessages(prev => prev.filter(m => m.id !== sched.id));
+            return;
+          }
+        }
         socket.emit('chat_message', { sender: me, receiver: stripSecret(chat), text: e2eeFields.is_encrypted ? '' : sched.text, timestamp: new Date().toISOString(), ...e2eeFields });
         setScheduledMessages(prev => prev.filter(m => m.id !== sched.id));
         loadChats();
@@ -2513,7 +2544,13 @@ export default function MessengerPage() {
     const msgData = entry.message;
     messageRetryQueue.retry(messageId, () => {
       return new Promise<void>(async (resolve, reject) => {
-        const e2eeFields = msgData.receiver ? await prepareOutgoing(msgData.text || '', msgData.receiver) : {};
+        let e2eeFields: E2EEMessageFields = {};
+        try {
+          e2eeFields = msgData.receiver ? await prepareOutgoing(msgData.text || '', msgData.receiver) : {};
+        } catch (e) {
+          reject(e as Error);
+          return;
+        }
         const emitData = { ...msgData, ...e2eeFields };
         if (e2eeFields.is_encrypted) emitData.text = '';
         socket.emit('chat_message', emitData, (response: unknown) => {

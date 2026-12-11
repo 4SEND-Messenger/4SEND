@@ -20,7 +20,8 @@ const handleMarkRead = async (socket, { sender, receiver, isRoom }) => {
                     { $addToSet: { read_by: r } }
                 );
                 room.members.forEach(m => {
-                    if (m !== r) io.to(m).emit('messages_read', { by: r, room: s });
+                    // Клиент ждёт поля sender/reader — без них галочки не обновлялись.
+                    if (m !== r) io.to(m).emit('messages_read', { sender: s, reader: r, room: s, by: r });
                 });
             }
             io.to(r).emit('update_chat_list');
@@ -38,7 +39,7 @@ const handleMarkRead = async (socket, { sender, receiver, isRoom }) => {
                 { $set: { [`unreadCounts.${r}`]: 0 } }
             );
 
-            io.to(s).emit('messages_read', { by: r });
+            io.to(s).emit('messages_read', { sender: s, reader: r, by: r });
             io.to(r).emit('update_chat_list');
         }
     } catch {}

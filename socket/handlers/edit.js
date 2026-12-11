@@ -53,17 +53,45 @@ const handleDeleteMsg = async (socket, id) => {
     } catch {}
 };
 
-const handleEditMsg = async (socket, { id, newText }) => {
+const MAX_EDIT_LENGTH = 1000;
+
+const handleEditMsg = async (socket, data) => {
     try {
+        const id = data && data.id;
+        if (!id) return;
         const query = mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { tempId: id, sender: socket.username };
         const msg = await Message.findOne(query).lean();
         if (!msg || msg.sender !== socket.username) return;
 
-        const currentText = clarify(msg.text);
-        if (currentText.includes(st('Переслано от', detectLang(socket))) || currentText === newText) return;
+        const isEncrypted = msg.is_encrypted === true;
+        const rawText = typeof data.newText === 'string' ? data.newText : '';
+        const newText = rawText.trim();
 
-        const hiddenText = obscure(newText);
-        await Message.updateOne({ _id: msg._id }, { $set: { text: hiddenText, is_edited: true } });
+        const patch = { is_edited: true };
+        let wideText = newText;
+
+        if (isEncrypted) {
+            // В секретном чате текст правки тоже должен приходить зашифрованным.
+            if (typeof data.encrypted_text !== 'string' || !data.encrypted_text) return;
+            patch.text = data.encrypted_text.slice(0, 8192);
+            patch.encrypted_text = data.encrypted_text.slice(0, 8192);
+            patch.encrypted_ratchet_key = typeof data.encrypted_ratchet_key === 'string'
+                ? data.encrypted_ratchet_key.slice(0, 2048) : msg.encrypted_ratchet_key;
+            patch.encrypted_nonce = typeof data.encrypted_nonce === 'string'
+                ? data.encrypted_nonce.slice(0, 256) : msg.encrypted_nonce;
+            patch.encrypted_ratchet_index = Number.isInteger(data.encrypted_ratchet_index)
+                ? data.encrypted_ratchet_index : msg.encrypted_ratchet_index;
+            wideText = '';
+        } else {
+            // Раньше правка не проверяла длину и могла затереть сообщение пустой строкой.
+            if (!newText || newText.length > MAX_EDIT_LENGTH) return;
+            const currentText = clarify(msg.text);
+            if (currentText.includes(st('Переслано от', detectLang(socket))) || currentText === newText) return;
+            patch.text = obscure(newText);
+        }
+
+        const res = await Message.updateOne({ _id: msg._id, sender: socket.username }, { $set: patch });
+        if (!res || !res.matchedCount) return;
 
         if (!msg.receiver.startsWith('room_')) {
             const dialogId = getDialogId(msg.sender, msg.receiver);
@@ -71,16 +99,31 @@ const handleEditMsg = async (socket, { id, newText }) => {
             if (lastMsg && lastMsg._id.toString() === msg._id.toString()) {
                 await Dialog.updateOne(
                     { dialog_id: dialogId },
-                    { $set: { lastMessageText: hiddenText } }
+                    { $set: { lastMessageText: patch.text } }
                 );
             }
         }
 
+        const payload = {
+            id: msg._id.toString(),
+            sender: msg.sender,
+            receiver: msg.receiver,
+            text: wideText,
+            is_edited: true,
+            ...(isEncrypted ? {
+                is_encrypted: true,
+                encrypted_text: patch.encrypted_text,
+                encrypted_ratchet_key: patch.encrypted_ratchet_key,
+                encrypted_nonce: patch.encrypted_nonce,
+                encrypted_ratchet_index: patch.encrypted_ratchet_index
+            } : {})
+        };
+
         const io = getIO();
         if (msg.receiver.startsWith('room_')) {
-            io.to(msg.receiver).emit('msg_updated', { id: msg._id.toString(), text: newText });
+            io.to(msg.receiver).emit('msg_updated', payload);
         } else {
-            io.to(msg.sender).to(msg.receiver).emit('msg_updated', { id: msg._id.toString(), text: newText });
+            io.to(msg.sender).to(msg.receiver).emit('msg_updated', payload);
         }
     } catch {}
 };

@@ -99,7 +99,7 @@ import { playNotificationSound } from '../utils/notificationSound';
 import { messageRetryQueue } from '../utils/messageRetry';
 import SendFailureIndicator from '../components/chat/SendFailureIndicator';
 import type { Message } from '../types/message';
-import { prepareOutgoing, processIncoming, processBatch, updateSessionCache, cacheOwnMessagePlaintext, SECRET_PREFIX, stripSecret } from '../utils/e2ee/messenger';
+import { prepareOutgoing, processIncoming, processBatch, updateSessionCache, cacheOwnMessagePlaintext, forgetDecrypted, SECRET_PREFIX, stripSecret } from '../utils/e2ee/messenger';
 import { getFolders, getFolderForChat, addChatToFolder, removeChatFromFolder, isFoldersEnabled, FOLDER_ICONS } from '../utils/folders';
 import styles from './MessengerPage.module.css';
 import { Menu, Plus, Search, ArrowBack, FilledSearch, MoreVert, ArrowUp, ArrowDown, RoundedChatBubble, Attach, Emoji, Mic, Send, Forward, Copy, Reply, Pin, Edit, Trash, Phone } from '../utils/svg';
@@ -365,6 +365,9 @@ export default function MessengerPage() {
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const prevTargetRef = useRef<string | null>(null);
   const messagesRef = useRef<Message[]>(messages);
+  // Перезапрос открытого чата после переподключения сокета.
+  const resyncChatRef = useRef<(() => void) | null>(null);
+  const lastHistoryFetchRef = useRef(0);
   messagesRef.current = messages;
   const failedMessagesRef = useRef<Record<string, Message>>(failedMessages);
   failedMessagesRef.current = failedMessages;
@@ -447,9 +450,11 @@ export default function MessengerPage() {
     if (editingMsgId) {
       const textChanged = text !== editingMsgText;
       if (textChanged) {
+        const e2eeFields = await prepareOutgoing(text, target || '');
         socket.emit('edit_msg', {
           id: editingMsgId,
-          newText: text
+          newText: text,
+          ...e2eeFields
         });
         setMessages(prev => {
           const updated = prev.map(m =>
@@ -1235,6 +1240,7 @@ export default function MessengerPage() {
     const fetchHistory = async () => {
       const realTarget = newTarget.startsWith(SECRET_PREFIX) ? newTarget.slice(SECRET_PREFIX.length) : newTarget;
       const isSecretView = newTarget.startsWith(SECRET_PREFIX);
+      lastHistoryFetchRef.current = Date.now();
       setAllLoaded(false);
       try {
         const res = await api.get<Message[]>(`/history/${encodeURIComponent(meLower)}/${encodeURIComponent(realTarget)}?t=${Date.now()}`);
@@ -1245,7 +1251,15 @@ export default function MessengerPage() {
             if (decrypted.length < 50) setAllLoaded(true);
             const currentMsgIds = messagesRef.current.map(m => m.id).filter(Boolean);
             const newMsgIds = new Set(decrypted.map(m => m.id).filter(Boolean));
-            const same = currentMsgIds.length === newMsgIds.size && currentMsgIds.every(id => newMsgIds.has(id));
+            const currentById = new Map(messagesRef.current.filter(m => m.id).map(m => [m.id as string, m]));
+            // Раньше сверялись только id, поэтому правки текста не подхватывались.
+            const same = currentMsgIds.length === newMsgIds.size
+              && currentMsgIds.every(id => newMsgIds.has(id))
+              && decrypted.every(d => {
+                const cur = d.id ? currentById.get(d.id) : undefined;
+                if (!cur) return true;
+                return cur.text === d.text && !!cur.is_edited === !!d.is_edited;
+              });
             await preloadImages(decrypted);
             if (prevTargetRef.current !== newTarget) return;
             if (!same) {
@@ -1281,6 +1295,8 @@ export default function MessengerPage() {
         setAllLoaded(true);
       }
     };
+
+     resyncChatRef.current = () => { void fetchHistory(); };
 
      const fetchStatus = async () => {
       try {
@@ -1723,10 +1739,22 @@ export default function MessengerPage() {
   useEffect(() => {
     const socket = getSocket();
 
-    socket.on('connect', () => {
+    const onSocketConnect = () => {
       socket.emit('join', meLower);
       socket.emit('request_privacy_sync');
-    });
+      // После обрыва события (правки, удаления) теряются. Без этого
+      // изменения появлялись только после перезагрузки страницы.
+      if (Date.now() - lastHistoryFetchRef.current > 3000) resyncChatRef.current?.();
+    };
+    socket.on('connect', onSocketConnect);
+    if (socket.connected) onSocketConnect();
+
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!socket.connected) socket.connect();
+      else resyncChatRef.current?.();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
     const onNewMessage = async (rawData: Message) => {
       const data = await processIncoming(rawData);
@@ -1928,26 +1956,50 @@ export default function MessengerPage() {
       }
     };
 
-    const onMsgUpdated = (data: { id: string; text: string; is_edited?: boolean; sender?: string; receiver?: string }) => {
-      setMessages(prev => {
-        const updated = prev.map(m =>
-          (m.id || m.tempId) === data.id
-            ? { ...m, text: data.text, is_edited: data.is_edited !== false }
-            : m
-        );
-        const msg = prev.find(m => (m.id || m.tempId) === data.id);
-        if (msg) {
-          const contactUser = (msg.sender || '').toLowerCase() === meLower
-            ? msg.receiver?.toLowerCase()
-            : msg.sender?.toLowerCase();
-          if (contactUser) {
-            setContacts(prevContacts => updateContact(prevContacts, contactUser, c => ({ ...c, lastText: data.text || c.lastText })));
-          }
-          const cacheKey = data.receiver || contactUser || target;
-          if (cacheKey) cacheMessages(cacheKey, updated);
+    const onMsgUpdated = async (data: {
+      id: string;
+      text?: string;
+      is_edited?: boolean;
+      sender?: string;
+      receiver?: string;
+      is_encrypted?: boolean;
+      encrypted_text?: string;
+      encrypted_ratchet_key?: string;
+      encrypted_nonce?: string;
+      encrypted_ratchet_index?: number;
+    }) => {
+      if (!data?.id) return;
+      const isEnc = !!data.is_encrypted;
+      let nextText = typeof data.text === 'string' ? data.text : '';
+      if (isEnc && data.encrypted_text) {
+        try {
+          // Старый расшифрованный текст лежал в кеше под этим id — убираем, чтобы прочитать новый.
+          forgetDecrypted(data.id);
+          const processed = await processIncoming(data as Parameters<typeof processIncoming>[0]) as { text?: string; e2ee_failed?: boolean };
+          if (processed && !processed.e2ee_failed && typeof processed.text === 'string') nextText = processed.text;
+        } catch { /* оставляем прежний текст */ }
+      }
+
+      messagesRef.current = messagesRef.current.map(m =>
+        (m.id || m.tempId) === data.id
+          ? { ...m, text: isEnc && !nextText ? m.text : nextText, is_edited: data.is_edited !== false }
+          : m
+      );
+      const updated = messagesRef.current;
+      setMessages(updated);
+
+      const msg = updated.find(m => (m.id || m.tempId) === data.id);
+      if (msg) {
+        const contactUser = (msg.sender || '').toLowerCase() === meLower
+          ? msg.receiver?.toLowerCase()
+          : msg.sender?.toLowerCase();
+        if (contactUser) {
+          setContacts(prevContacts => updateContact(prevContacts, contactUser, c => ({ ...c, lastText: nextText || c.lastText })));
+          // Кеш чата всегда под именем собеседника. Раньше для получателя ключом
+          // становилось его собственное имя, и кеш чата ломался.
+          cacheMessages(contactUser, updated);
         }
-        return updated;
-      });
+      }
     };
 
     const onMsgDeleted = (data: { id: string; receiver?: string }) => {
@@ -2148,7 +2200,8 @@ export default function MessengerPage() {
     socket.on('file_transfer_complete', onFileTransferComplete);
 
     return () => {
-      socket.off('connect');
+      socket.off('connect', onSocketConnect);
+      document.removeEventListener('visibilitychange', onVisibility);
       socket.off('new_message', onNewMessage);
       socket.off('search_results', onSearchResults);
       socket.off('online_list', onOnlineList);

@@ -186,7 +186,9 @@ const handleChatMessage = async (socket, data) => {
             displayName: senderUser?.displayName || s
         };
 
-        socket.to(r).emit('new_message', finalData);
+        // socket.to() не отправляет на этот сокет, но отправляет на другие
+        // устройства самого отправителя — раньше они получали сообщение только после перезагрузки.
+        socket.to(r).to(s).emit('new_message', finalData);
         socket.emit('new_message', { ...finalData, isSelf: true });
         io.to(r).to(s).emit('update_chat_list');
 

@@ -34,6 +34,18 @@ function loadDecryptedCache(): Record<string, string> {
     return {};
   }
 }
+export function forgetDecrypted(id: string): void {
+  if (!id) return;
+  const cache = loadDecryptedCache();
+  if (cache[id] == null) return;
+  delete cache[id];
+  try {
+    localStorage.setItem(DECRYPTED_KEY, JSON.stringify(cache));
+  } catch {
+    /* ignore quota errors */
+  }
+}
+
 function cacheDecrypted(id: string, text: string): void {
   if (!id) return;
   const cache = loadDecryptedCache();

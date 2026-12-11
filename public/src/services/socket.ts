@@ -21,8 +21,9 @@ export const getSocket = (): Socket => {
       query: { lang },
       transports: ['websocket', 'polling'],
       reconnection: true,
-      reconnectionAttempts: 10,
-      reconnectionDelay: 1000
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000
     });
 
     socketInstance.on('session_revoked', () => dispatchSessionExpired());

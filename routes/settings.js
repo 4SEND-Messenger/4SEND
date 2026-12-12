@@ -76,11 +76,48 @@ router.get('/api/security-settings', authenticateToken, async (req, res) => {
         const user = await User.findOne({ username: req.user.username }).lean();
         if (!user) return res.status(404).json({ error: 'Not found' });
         const repeat = Number(user.notificationRepeat);
+        const notifyFields = ['notifyPrivate', 'notifyGroups', 'notifyChannels', 'notifyReactions', 'notifyShowText', 'notifyNames'];
+        const hasNotificationSettings = notifyFields.some(field => typeof user[field] !== 'undefined');
         res.json({
             autoLogoutDays: user.autoLogoutDays || 7,
             autoDeleteMonths: user.autoDeleteMonths || 6,
-            notificationRepeat: Number.isFinite(repeat) ? repeat : 5
+            notificationRepeat: Number.isFinite(repeat) ? repeat : 5,
+            notificationSettings: hasNotificationSettings ? {
+                privateChats: user.notifyPrivate !== false,
+                groups: user.notifyGroups !== false,
+                channels: user.notifyChannels !== false,
+                reactions: user.notifyReactions === true,
+                showText: user.notifyShowText !== false,
+                names: user.notifyNames !== false
+            } : null
         });
+    } catch (err) {
+        res.status(500).json({ error: "DB Error" });
+    }
+});
+
+const NOTIFICATION_FIELDS = {
+    privateChats: 'notifyPrivate',
+    groups: 'notifyGroups',
+    channels: 'notifyChannels',
+    reactions: 'notifyReactions',
+    showText: 'notifyShowText',
+    names: 'notifyNames'
+};
+
+router.post('/api/notification-settings', authenticateToken, async (req, res) => {
+    try {
+        const body = req.body || {};
+        const update = {};
+        for (const [apiKey, field] of Object.entries(NOTIFICATION_FIELDS)) {
+            if (typeof body[apiKey] === 'undefined') continue;
+            if (typeof body[apiKey] !== 'boolean') return res.status(400).json({ error: 'Invalid' });
+            update[field] = body[apiKey];
+        }
+        if (Object.keys(update).length > 0) {
+            await User.updateOne({ username: req.user.username }, { $set: update });
+        }
+        res.json({ success: true });
     } catch (err) {
         res.status(500).json({ error: "DB Error" });
     }

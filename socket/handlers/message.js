@@ -11,6 +11,42 @@ const { sendPushNotification } = require('../../services/push');
 const { isAllowedMediaUrl } = require('../../utils/file');
 const { handleHelpBotReply } = require('./help');
 
+const buildPushBody = (socket, txt, msg, safeFileName, safeFileUrl, safeFileUrls) => {
+    let pushBody = msg.is_encrypted === true ? st('🔒 Зашифрованное сообщение', detectLang(socket)) : txt;
+    if (msg.is_encrypted !== true && (safeFileUrl || safeFileUrls.length > 0)) {
+        let mediaType = st("📁 Файл", detectLang(socket));
+        if (msg.isVideoNote) mediaType = st("📹 Видеосообщение", detectLang(socket));
+        else if (msg.isAudio) mediaType = st("🎤 Голосовое сообщение", detectLang(socket));
+        else if (msg.isMusic || (safeFileUrl && safeFileUrl.toLowerCase().includes('.mp3'))) mediaType = st("🎵 Аудиозапись", detectLang(socket));
+        else if (safeFileUrls.length > 1) mediaType = st("📷 Фотографии", detectLang(socket));
+        else {
+            const extMatch = safeFileUrl.match(/\.([^.?#]+)(?:[?#]|$)/i);
+            const ext = extMatch ? extMatch[1].toLowerCase() : '';
+            if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext)) mediaType = st("📷 Фотография", detectLang(socket));
+            else if (['mp4', 'webm', 'mov'].includes(ext)) mediaType = st("📹 Видео", detectLang(socket));
+        }
+
+        if (!txt || txt === safeFileName || txt === "📹 Видеосообщение" || txt === "🎤 Голосовое сообщение" || txt === "Video message" || txt === "Voice message") {
+            pushBody = mediaType;
+        } else {
+            pushBody = `${mediaType}: ${txt}`;
+        }
+    }
+    return pushBody.length > 60 ? pushBody.substring(0, 60) + '...' : pushBody;
+};
+
+const getDirectUnreadTotal = async (username) => {
+    const rows = await Dialog.find({ [`unreadCounts.${username}`]: { $gt: 0 } })
+        .select({ [`unreadCounts.${username}`]: 1 })
+        .lean();
+    return rows.reduce((acc, d) => {
+        const raw = d.unreadCounts instanceof Map
+            ? d.unreadCounts.get(username)
+            : (d.unreadCounts && d.unreadCounts[username]);
+        return acc + (Number(raw) || 0);
+    }, 0);
+};
+
 const handleChatMessage = async (socket, data) => {
     try {
         const s = socket.username;
@@ -113,6 +149,58 @@ const handleChatMessage = async (socket, data) => {
             socket.emit('new_message', { ...finalData, isSelf: true });
             io.to(s).emit('update_chat_list');
 
+            const pushTargets = room.members.filter(member => member && member !== s);
+            if (pushTargets.length > 0) {
+                try {
+                    const recipients = await User.find({
+                        username: { $in: pushTargets },
+                        pushToken: { $ne: null }
+                    }).lean();
+                    if (recipients.length > 0) {
+                        const pushBody = buildPushBody(socket, txt, newMsgDoc, safeFileName, safeFileUrl, safeFileUrls);
+                        const senderName = senderUser?.displayName || s;
+                        const lang = detectLang(socket);
+                        const isChannel = room.type === 'channel';
+                        const roomTitle = room.name || st('Группа', lang);
+                        await Promise.all(recipients.slice(0, 100).map(async (recipient) => {
+                            if (isChannel ? recipient.notifyChannels === false : recipient.notifyGroups === false) return;
+                            const bodyText = recipient.notifyShowText === false ? st('Новое сообщение', lang) : pushBody;
+                            const body = recipient.notifyNames === false ? bodyText : `${senderName}: ${bodyText}`;
+                            let totalUnread = 1;
+                            try {
+                                const sum = await getDirectUnreadTotal(recipient.username);
+                                if (sum > 0) totalUnread = sum;
+                            } catch (e) { logError('socket/handlers/message', e); }
+                            await sendPushNotification(recipient.username, {
+                                data: {
+                                    chatId: r,
+                                    url: '/',
+                                    unread: String(totalUnread)
+                                },
+                                notification: {
+                                    title: recipient.notifyNames === false ? '4SEND' : roomTitle,
+                                    body
+                                },
+                                android: {
+                                    notification: { channelId: '4send_channel', priority: 'high', sound: 'default', icon: '/ico.png' }
+                                },
+                                apns: {
+                                    payload: {
+                                        aps: { sound: 'default', badge: totalUnread }
+                                    }
+                                },
+                                webpush: {
+                                    notification: {
+                                        icon: '/ico.png',
+                                        badge: '/ico.png'
+                                    }
+                                }
+                            });
+                        }));
+                    }
+                } catch (e) { logError('socket/handlers/message', e); }
+            }
+
             if (expiryDate) {
                 const delay = expiryDate.getTime() - Date.now();
                 if (delay > 0 && delay <= 2147483647) {
@@ -209,43 +297,17 @@ const handleChatMessage = async (socket, data) => {
         }
 
         const targetUser = await User.findOne({ username: r }).lean();
-        if (targetUser?.pushToken && s !== r) {
-            let pushBody = data.is_encrypted === true ? st('🔒 Зашифрованное сообщение', detectLang(socket)) : txt;
-            if (data.is_encrypted !== true && (safeFileUrl || safeFileUrls.length > 0)) {
-                let mediaType = st("📁 Файл", detectLang(socket));
-                if (newMsgDoc.isVideoNote) mediaType = st("📹 Видеосообщение", detectLang(socket));
-                else if (newMsgDoc.isAudio) mediaType = st("🎤 Голосовое сообщение", detectLang(socket));
-                else if (newMsgDoc.isMusic || (safeFileUrl && safeFileUrl.toLowerCase().includes('.mp3'))) mediaType = st("🎵 Аудиозапись", detectLang(socket));
-                else if (safeFileUrls.length > 1) mediaType = st("📷 Фотографии", detectLang(socket));
-                else {
-                    const extMatch = safeFileUrl.match(/\.([^.?#]+)(?:[?#]|$)/i);
-                    const ext = extMatch ? extMatch[1].toLowerCase() : '';
-                    if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext)) mediaType = st("📷 Фотография", detectLang(socket));
-                    else if (['mp4', 'webm', 'mov'].includes(ext)) mediaType = st("📹 Видео", detectLang(socket));
-                }
-
-                if (!txt || txt === safeFileName || txt === "📹 Видеосообщение" || txt === "🎤 Голосовое сообщение" || txt === "Video message" || txt === "Voice message") {
-                    pushBody = mediaType;
-                } else {
-                    pushBody = `${mediaType}: ${txt}`;
-                }
-            }
-            pushBody = pushBody.length > 60 ? pushBody.substring(0, 60) + '...' : pushBody;
+        if (targetUser?.pushToken && s !== r && targetUser.notifyPrivate !== false) {
+            const pushBody = buildPushBody(socket, txt, newMsgDoc, safeFileName, safeFileUrl, safeFileUrls);
+            const lang = detectLang(socket);
 
             let totalUnread = 1;
             try {
-                const rows = await Dialog.find({ [`unreadCounts.${r}`]: { $gt: 0 } })
-                    .select({ [`unreadCounts.${r}`]: 1 })
-                    .lean();
-                const sum = rows.reduce((acc, d) => {
-                    const raw = d.unreadCounts instanceof Map
-                        ? d.unreadCounts.get(r)
-                        : (d.unreadCounts && d.unreadCounts[r]);
-                    return acc + (Number(raw) || 0);
-                }, 0);
+                const sum = await getDirectUnreadTotal(r);
                 if (sum > 0) totalUnread = sum;
             } catch (e) { logError('socket/handlers/message', e); }
 
+            const body = targetUser.notifyShowText === false ? st('Новое сообщение', lang) : pushBody;
             const message = {
                 data: {
                     chatId: String(s),
@@ -253,8 +315,8 @@ const handleChatMessage = async (socket, data) => {
                     unread: String(totalUnread)
                 },
                 notification: {
-                    title: senderUser?.displayName || s,
-                    body: pushBody
+                    title: targetUser.notifyNames === false ? '4SEND' : (senderUser?.displayName || s),
+                    body
                 },
                 android: {
                     notification: { channelId: '4send_channel', priority: 'high', sound: 'default', icon: '/ico.png' }

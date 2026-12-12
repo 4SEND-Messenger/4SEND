@@ -17,6 +17,12 @@ const UserSchema = new mongoose.Schema({
     autoLogoutDays: { type: Number, default: 7 },
     archivePassword: { type: String, default: null },
     notificationRepeat: { type: Number, default: 5 },
+    notifyPrivate: { type: Boolean, default: true },
+    notifyGroups: { type: Boolean, default: true },
+    notifyChannels: { type: Boolean, default: true },
+    notifyReactions: { type: Boolean, default: false },
+    notifyShowText: { type: Boolean, default: true },
+    notifyNames: { type: Boolean, default: true },
     sessions: [{
         
         

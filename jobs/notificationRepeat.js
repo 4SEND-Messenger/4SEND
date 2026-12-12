@@ -7,7 +7,11 @@ const startNotificationRepeatJob = () => {
     setInterval(async () => {
         try {
             const now = new Date();
-            const users = await User.find({ notificationRepeat: { $gt: 0 }, pushToken: { $ne: null } }).lean();
+            const users = await User.find({
+                notificationRepeat: { $gt: 0 },
+                pushToken: { $ne: null },
+                notifyPrivate: { $ne: false }
+            }).lean();
 
             for (const u of users) {
                 const repeatMs = u.notificationRepeat * 60000;

@@ -4,6 +4,7 @@ const { authenticateToken } = require('../middleware/authenticateToken');
 const BlackList = require('../models/BlackList');
 const { st, detectLangReq } = require('../constants/translations');
 const { invalidateBlockCache } = require('../utils/blockGuard');
+const { isSystemBot } = require('../utils/systemBots');
 
 const USERNAME_RE = /^[a-z]{4,20}$/;
 
@@ -19,6 +20,9 @@ router.post('/api/toggle-block', authenticateToken, async (req, res) => {
     }
     if (target === me) {
         return res.status(400).json({ error: st("Нельзя заблокировать себя", detectLangReq(req)) });
+    }
+    if (isSystemBot(target)) {
+        return res.status(400).json({ error: st("Системного бота нельзя заблокировать", detectLangReq(req)) });
     }
 
     try {

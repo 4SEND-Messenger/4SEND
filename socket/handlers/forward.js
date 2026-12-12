@@ -25,6 +25,8 @@ const handleForwardMessage = async (socket, data = {}) => {
     const { msgId } = data;
     if (!mongoose.Types.ObjectId.isValid(msgId)) return;
 
+    const tempId = typeof data.tempId === 'string' ? data.tempId.slice(0, 100) : null;
+
     const toUser = typeof data.toUser === 'string' ? data.toUser.trim().toLowerCase() : '';
     const isRoomTarget = toUser.startsWith('room_');
     if (!isRoomTarget && !USERNAME_RE.test(toUser)) {
@@ -108,6 +110,8 @@ const handleForwardMessage = async (socket, data = {}) => {
             fileUrl: original.fileUrl, fileUrls: original.fileUrls || [],
             fileName: original.fileName,
             isAudio: original.isAudio, isMusic: original.isMusic, isVideoNote: original.isVideoNote,
+            is_forwarded: true, forwarded_from: forwardFromName,
+            tempId,
             is_read: false, read_by: [fromUser], timestamp: new Date()
         });
 
@@ -136,10 +140,13 @@ const handleForwardMessage = async (socket, data = {}) => {
             text: forwardText, fileUrl: original.fileUrl, fileUrls: original.fileUrls || [],
             fileName: original.fileName,
             isAudio: original.isAudio, isMusic: original.isMusic, isVideoNote: original.isVideoNote,
+            is_forwarded: true, forwarded_from: forwardFromName,
+            tempId,
+            is_read: false, read_by: [fromUser],
             timestamp: newMsgDoc.timestamp
         };
 
-        socket.to(toUser).emit('new_message', newMsg);
+        io.to(toUser).to(fromUser).emit('new_message', newMsg);
         socket.emit('message_sent_confirm', { id: newMsg.id });
         io.to(toUser).to(fromUser).emit('update_chat_list');
 

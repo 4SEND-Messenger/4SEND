@@ -18,6 +18,8 @@ const MessageSchema = new mongoose.Schema({
     is_edited: { type: Boolean, default: false },
     expires_at: { type: Date, default: null },
     isService: { type: Boolean, default: false },
+    is_forwarded: { type: Boolean, default: false },
+    forwarded_from: { type: String, default: null, maxlength: 255 },
     is_encrypted: { type: Boolean, default: false },
     encrypted_text: { type: String, default: null },
     encrypted_ratchet_key: { type: String, default: null },

@@ -3,12 +3,14 @@ const Dialog = require('../../models/Dialog');
 const { getDialogId } = require('../../utils/dialog');
 const { checkServerPrivacy } = require('../../middleware/privacyWrapper');
 const { getIO } = require('../io');
+const { isSystemBot } = require('../../utils/systemBots');
 
 const callTimeouts = new Map();
 const activeCalls = new Map();
 
 const handleCallRequest = (socket, data) => {
     if (!data || !data.target) return;
+    if (isSystemBot(data.target)) return socket.emit('call_error', { reason: 'unavailable' });
     const canCall = checkServerPrivacy(data.target, socket.username, 'calls');
     if (!canCall) return socket.emit('call_error', { reason: 'privacy' });
     const caller = socket.username.toLowerCase();

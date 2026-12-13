@@ -6,6 +6,7 @@ interface ProfileMoreMenuProps {
   isOpen: boolean;
   onClose: () => void;
   isBlocked: boolean;
+  blockedByThem?: boolean;
   onBlock: () => void;
   onPrivacy: () => void;
   buttonRect: DOMRect;
@@ -15,6 +16,7 @@ export default function ProfileMoreMenu({
   isOpen,
   onClose,
   isBlocked,
+  blockedByThem,
   onBlock,
   onPrivacy,
   buttonRect,
@@ -59,9 +61,10 @@ export default function ProfileMoreMenu({
 
   const handlePrivacy = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
+    if (blockedByThem) return;
     onPrivacy();
     startClose();
-  }, [onPrivacy, startClose]);
+  }, [onPrivacy, startClose, blockedByThem]);
 
   if (!isOpen) return null;
 
@@ -83,7 +86,7 @@ export default function ProfileMoreMenu({
         </svg>
         {isBlocked ? t('Разблокировать') : t('Заблокировать')}
       </button>
-      <button className={styles.item} onClick={handlePrivacy}>
+      <button className={styles.item} disabled={blockedByThem} style={blockedByThem ? { opacity: 0.45 } : undefined} onClick={handlePrivacy}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
           <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />

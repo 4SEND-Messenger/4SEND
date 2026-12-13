@@ -22,6 +22,7 @@ interface Props {
   isOnline?: boolean;
   isVerified?: boolean;
   isBlocked?: boolean;
+  blockedByThem?: boolean;
   isRoom?: boolean;
   roomType?: 'group' | 'channel';
   roomDescription?: string;
@@ -35,12 +36,16 @@ interface Props {
   onRoomSettings?: () => void;
 }
 
-export default function ProfileModal({ username, displayName, avatar, bio, lastSeen, isOnline, isVerified, isBlocked = false, isRoom, roomType, roomDescription, onClose, onBlockChange, onChat, onDeleteChat, onPrivacyChange, onGoToMessage, onEditProfile, onRoomSettings }: Props) {
+export default function ProfileModal({ username, displayName, avatar, bio, lastSeen, isOnline, isVerified, isBlocked = false, blockedByThem = false, isRoom, roomType, roomDescription, onClose, onBlockChange, onChat, onDeleteChat, onPrivacyChange, onGoToMessage, onEditProfile, onRoomSettings }: Props) {
   const { t } = useI18n();
   const { me } = useAuthContext();
   const { showToast } = useUI();
   const { contacts } = useChats();
   const [blocked, setBlocked] = useState(isBlocked);
+
+  useEffect(() => {
+    setBlocked(isBlocked);
+  }, [isBlocked]);
   const [isMuted, setIsMuted] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
@@ -97,6 +102,10 @@ export default function ProfileModal({ username, displayName, avatar, bio, lastS
   }, [me, username, contacts]);
 
   const handleOpenPrivacy = useCallback(async () => {
+    if (blockedByThem) {
+      setShowMoreMenu(false);
+      return;
+    }
     setShowMoreMenu(false);
     setShowPrivacyModal(true);
     setPrivacyValues({ copy: false, forward: false, screenshot: false });
@@ -110,16 +119,17 @@ export default function ProfileModal({ username, displayName, avatar, bio, lastS
     } catch {
       setPrivacyValues({ copy: false, forward: false, screenshot: false });
     }
-  }, [username, me]);
+  }, [username, me, blockedByThem]);
 
   const getInitial = (name: string) => name?.charAt(0)?.toUpperCase() || '?';
 
-  const statusColor = isOnline ? '#4caf50' : 'var(--text-muted)';
+  const statusColor = isOnline && !blockedByThem ? '#4caf50' : 'var(--text-muted)';
   const isMe = me?.toLowerCase() === username.toLowerCase();
   const isSystem = username.toLowerCase() === '4send_system' || username.toLowerCase() === '4send_help';
 
   const getStatusText = () => {
     if (isMe) return t('Это вы');
+    if (blockedByThem) return t('был(а) давно');
     if (isOnline) return t('в сети');
     if (lastSeen) {
       const d = new Date(lastSeen);
@@ -133,18 +143,27 @@ export default function ProfileModal({ username, displayName, avatar, bio, lastS
   };
 
   const handleBlock = useCallback(async () => {
+    const optimistic = !blocked;
+    setBlocked(optimistic);
+    onBlockChange?.(optimistic);
     try {
       const res = await api.post<{ status: string }>('/api/toggle-block', { me, target: username });
       const newBlocked = res.status === 'blocked';
-      setBlocked(newBlocked);
+      if (newBlocked !== optimistic) {
+        setBlocked(newBlocked);
+        onBlockChange?.(newBlocked);
+      }
       if (newBlocked) {
         showToast(t('Пользователь заблокирован'), true);
       } else {
         showToast(t('Пользователь разблокирован'), false);
       }
-      onBlockChange?.(newBlocked);
-    } catch {}
-  }, [me, username, onBlockChange]);
+    } catch {
+      setBlocked(!optimistic);
+      onBlockChange?.(!optimistic);
+      showToast(t('Ошибка сети'), true);
+    }
+  }, [me, username, onBlockChange, blocked, showToast, t]);
 
   const handleToggleMute = useCallback(() => {
     const socket = getSocket();
@@ -319,6 +338,7 @@ export default function ProfileModal({ username, displayName, avatar, bio, lastS
           isOpen={showMoreMenu}
           onClose={() => setShowMoreMenu(false)}
           isBlocked={blocked}
+          blockedByThem={blockedByThem}
           onBlock={handleBlock}
           onPrivacy={handleOpenPrivacy}
           buttonRect={moreMenuRect}
@@ -333,6 +353,7 @@ export default function ProfileModal({ username, displayName, avatar, bio, lastS
           copyRestricted={privacyValues.copy}
           forwardRestricted={privacyValues.forward}
           screenshotNotified={privacyValues.screenshot}
+          disabled={blockedByThem}
           onToggle={onPrivacyChange}
         />
       )}

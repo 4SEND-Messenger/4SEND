@@ -24,13 +24,14 @@ interface Props {
   getInitial: (name: string) => string;
   styles: Record<string, string>;
   hasE2EESession?: boolean;
+  blockedByThem?: boolean;
 }
 
 export default function ChatHeader({
   target, me, chatName, chatAvatar, chatVerified, chatStatus, chatStatusColor,
   contacts, onlineUsers, multiSelectMode,
   onBack, onProfileOpen, onSearchToggle, onCall, onVideoCall, onMenuOpen, getInitial, styles,
-  hasE2EESession
+  hasE2EESession, blockedByThem
 }: Props) {
   const { t } = useI18n();
   const [showCallConfirm, setShowCallConfirm] = useState(false);
@@ -64,13 +65,13 @@ export default function ChatHeader({
   }, [target, onProfileOpen]);
 
   const handleCall = useCallback(async () => {
-    if (!target) return;
+    if (!target || blockedByThem) return;
     const targetContact = contacts.find(c => c.username.toLowerCase() === target.toLowerCase());
     onCall(target, chatName || targetContact?.displayName || target, targetContact?.avatar);
   }, [target, contacts, chatName, onCall]);
 
   const handleVideoCall = useCallback(async () => {
-    if (!target || !onVideoCall) return;
+    if (!target || !onVideoCall || blockedByThem) return;
     const targetContact = contacts.find(c => c.username.toLowerCase() === target.toLowerCase());
     onVideoCall(target, chatName || targetContact?.displayName || target, targetContact?.avatar);
   }, [target, contacts, chatName, onVideoCall]);
@@ -116,7 +117,7 @@ export default function ChatHeader({
         <FilledSearch />
       </button>
 
-      {target !== me && target !== '4send_system' && target !== '4send_help' && !currentContact?.isRoom && !target?.startsWith('secret::') && (
+      {target !== me && target !== '4send_system' && target !== '4send_help' && !blockedByThem && !currentContact?.isRoom && !target?.startsWith('secret::') && (
         <button className={styles.controlBtn} style={{ marginRight: 8 }} onClick={() => setShowCallConfirm(true)}>
           <Phone />
         </button>

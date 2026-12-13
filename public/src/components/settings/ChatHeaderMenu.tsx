@@ -21,6 +21,7 @@ interface Props {
   meLower: string;
   isMuted: boolean;
   isBlocked: boolean;
+  blockedByThem?: boolean;
   isSystemBot?: boolean;
   autoDeleteTimer?: number;
   onMuteToggle: () => void;
@@ -38,7 +39,7 @@ interface Props {
 
 export default function ChatHeaderMenu({
   isOpen, onClose, target, me, meLower,
-  isMuted, isBlocked, isSystemBot, autoDeleteTimer = 0,
+  isMuted, isBlocked, blockedByThem, isSystemBot, autoDeleteTimer = 0,
   onMuteToggle, onBlockChange, onDeleteChat, onSearch, onStats,
   onE2EESecret,
   onAutoDelete, onProfile, onMembers, onClearHistory, showToast
@@ -75,14 +76,22 @@ export default function ChatHeaderMenu({
         onMuteToggle();
         showToast(isMuted ? t('Уведомления включены') : t('Уведомления отключены'));
         break;
-      case 'block':
+      case 'block': {
+        const optimistic = !isBlocked;
+        onBlockChange(optimistic);
         (async () => {
-          const res = await api.post<{ status: string }>('/api/toggle-block', { me, target });
-          const nowBlocked = res.status === 'blocked';
-          onBlockChange(nowBlocked);
-          showToast(nowBlocked ? t('Пользователь заблокирован') : t('Пользователь разблокирован'));
+          try {
+            const res = await api.post<{ status: string }>('/api/toggle-block', { me, target });
+            const nowBlocked = res.status === 'blocked';
+            if (nowBlocked !== optimistic) onBlockChange(nowBlocked);
+            showToast(nowBlocked ? t('Пользователь заблокирован') : t('Пользователь разблокирован'));
+          } catch {
+            onBlockChange(isBlocked);
+            showToast(t('Ошибка сети'), true);
+          }
         })();
         break;
+      }
       case 'delete':
         onDeleteChat();
         break;
@@ -96,7 +105,7 @@ export default function ChatHeaderMenu({
         onE2EESecret?.();
         break;
       case 'autoDelete':
-        onAutoDelete();
+        if (!blockedByThem) onAutoDelete();
         break;
       case 'profile':
         onProfile();
@@ -111,7 +120,7 @@ export default function ChatHeaderMenu({
         break;
     }
     handleClose();
-  }, [handleClose, target, me, meLower, isMuted, onMuteToggle, onBlockChange, onDeleteChat, onSearch, onStats, onAutoDelete, onProfile, onMembers, onClearHistory, showToast, t]);
+  }, [handleClose, target, me, meLower, isMuted, isBlocked, blockedByThem, onMuteToggle, onBlockChange, onDeleteChat, onSearch, onStats, onAutoDelete, onProfile, onMembers, onClearHistory, showToast, t]);
 
   const itemMap: Record<string, React.ReactNode> = {
     search: (
@@ -149,7 +158,7 @@ export default function ChatHeaderMenu({
       </button>
     ) : null,
     autoDelete: (
-      <button className={styles.menuItem} onClick={() => handleAction('autoDelete')}>
+      <button className={styles.menuItem} disabled={blockedByThem} style={blockedByThem ? { opacity: 0.45 } : undefined} onClick={() => handleAction('autoDelete')}>
         <div className={styles.iconBox}>
           <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
             <path d="M19 4h-3.5l-1-1h-5l-1 1H5v2h14V4zM6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12z" />

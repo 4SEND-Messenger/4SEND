@@ -11,6 +11,7 @@ interface ChatPrivacyModalProps {
   forwardRestricted: boolean;
   screenshotNotified: boolean;
   onToggle?: (type: 'copy' | 'forward' | 'screenshot', state: boolean) => void;
+  disabled?: boolean;
 }
 
 export default function ChatPrivacyModal({
@@ -21,6 +22,7 @@ export default function ChatPrivacyModal({
   forwardRestricted,
   screenshotNotified,
   onToggle,
+  disabled,
 }: ChatPrivacyModalProps) {
   const { t } = useI18n();
   const [copy, setCopy] = useState(copyRestricted);
@@ -61,14 +63,16 @@ export default function ChatPrivacyModal({
   }, []);
 
   const toggle = useCallback(async (type: string, state: boolean) => {
+    if (disabled) return;
     try {
       await api.post('/api/toggle-chat-privacy', { target, type, state });
     } catch (err) {
       console.error('Failed to toggle privacy', err);
     }
-  }, [target]);
+  }, [target, disabled]);
 
   const handleCopy = useCallback(() => {
+    if (disabled) return;
     const next = !copy;
     setCopy(next);
     toggle('copy', next);
@@ -76,6 +80,7 @@ export default function ChatPrivacyModal({
   }, [copy, toggle, onToggle]);
 
   const handleForward = useCallback(() => {
+    if (disabled) return;
     const next = !forward;
     setForward(next);
     toggle('forward', next);
@@ -83,6 +88,7 @@ export default function ChatPrivacyModal({
   }, [forward, toggle, onToggle]);
 
   const handleScreenshot = useCallback(() => {
+    if (disabled) return;
     const next = !screenshot;
     setScreenshot(next);
     toggle('screenshot', next);
@@ -115,6 +121,7 @@ export default function ChatPrivacyModal({
           </div>
           <div
             className={`${styles.toggle} ${copy ? styles.toggleOn : ''}`}
+            style={disabled ? { opacity: 0.45, pointerEvents: 'none' } : undefined}
             onClick={handleCopy}
           >
             <span className={`${styles.knob} ${copy ? styles.knobOn : ''}`} />
@@ -128,6 +135,7 @@ export default function ChatPrivacyModal({
           </div>
           <div
             className={`${styles.toggle} ${forward ? styles.toggleOn : ''}`}
+            style={disabled ? { opacity: 0.45, pointerEvents: 'none' } : undefined}
             onClick={handleForward}
           >
             <span className={`${styles.knob} ${forward ? styles.knobOn : ''}`} />
@@ -141,6 +149,7 @@ export default function ChatPrivacyModal({
           </div>
           <div
             className={`${styles.toggle} ${screenshot ? styles.toggleOn : ''}`}
+            style={disabled ? { opacity: 0.45, pointerEvents: 'none' } : undefined}
             onClick={handleScreenshot}
           >
             <span className={`${styles.knob} ${screenshot ? styles.knobOn : ''}`} />

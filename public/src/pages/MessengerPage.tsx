@@ -979,12 +979,19 @@ export default function MessengerPage() {
       socket.emit('toggle_archive', { contact: username, me: meLower });
       setContacts(prev => updateContact(prev, username, c => ({ ...c, is_archived: !currentlyArchived })));
     } else if (action === 'block') {
+      const contact = contacts.find(c => c.username.toLowerCase() === username.toLowerCase());
+      const optimistic = !contact?.i_blocked_him;
+      setContacts(prev => updateContact(prev, username, c => ({ ...c, i_blocked_him: optimistic })));
       (async () => {
-        const res = await api.post<{ status: string }>('/api/toggle-block', { me, target: username });
-        const isBlocked = res.status === 'blocked';
-        setIsChatBlocked(prev => username.toLowerCase() === (target || '').toLowerCase() ? isBlocked : prev);
-        setContacts(prev => updateContact(prev, username, c => ({ ...c, i_blocked_him: isBlocked })));
-        showToast(isBlocked ? t('Пользователь заблокирован') : t('Пользователь разблокирован'));
+        try {
+          const res = await api.post<{ status: string }>('/api/toggle-block', { me, target: username });
+          const isBlocked = res.status === 'blocked';
+          setContacts(prev => updateContact(prev, username, c => ({ ...c, i_blocked_him: isBlocked })));
+          showToast(isBlocked ? t('Пользователь заблокирован') : t('Пользователь разблокирован'));
+        } catch {
+          setContacts(prev => updateContact(prev, username, c => ({ ...c, i_blocked_him: !optimistic })));
+          showToast(t('Ошибка сети'), true);
+        }
       })();
     } else if (action === 'delete') {
       const isSecret = username.toLowerCase().startsWith('secret::');
@@ -2818,12 +2825,13 @@ export default function MessengerPage() {
                   }
                 }}
                 onSearchToggle={() => { setShowSearchBar(!showSearchBar); if (showSearchBar) setChatSearchQuery(''); }}
-                onCall={async (t, displayName, avatar) => { await startOutgoingCall(false, displayName, avatar); }}
-                onVideoCall={async (t, displayName, avatar) => { await startOutgoingCall(true, displayName, avatar); }}
+                onCall={async (t, displayName, avatar) => { if (isChatBlocked) return; await startOutgoingCall(false, displayName, avatar); }}
+                onVideoCall={async (t, displayName, avatar) => { if (isChatBlocked) return; await startOutgoingCall(true, displayName, avatar); }}
                 onMenuOpen={() => setShowChatHeaderMenu(!showChatHeaderMenu)}
                 getInitial={getInitial}
                 styles={styles}
                 hasE2EESession={!!target && target.startsWith(SECRET_PREFIX)}
+                blockedByThem={isChatBlocked}
               />
             <MultiSelectBar count={selectedMsgIds.size} onDelete={handleMultiDelete} onForward={handleMultiForward} onCancel={handleMultiSelectCancel} visible={multiSelectMode} />
           </div>
@@ -3501,16 +3509,17 @@ export default function MessengerPage() {
         me={me || ''}
         meLower={meLower}
         isMuted={contacts.find(c => c.username.toLowerCase() === (target || '').toLowerCase())?.is_muted || false}
-        isBlocked={isChatBlocked}
+        isBlocked={!!contacts.find(c => c.username.toLowerCase() === (target || '').toLowerCase())?.i_blocked_him}
+        blockedByThem={isChatBlocked}
         autoDeleteTimer={contacts.find(c => c.username.toLowerCase() === (target || '').toLowerCase())?.autoDeleteTimer || 0}
         isSystemBot={target === '4send_system' || target === '4send_help'}
         onMuteToggle={() => setContacts(prev => updateContact(prev, target || '', c => ({ ...c, is_muted: !c.is_muted })))}
-        onBlockChange={(blocked) => { setIsChatBlocked(blocked); setContacts(prev => updateContact(prev, target || '', c => ({ ...c, i_blocked_him: blocked }))); }}
+        onBlockChange={(blocked) => { setContacts(prev => updateContact(prev, target || '', c => ({ ...c, i_blocked_him: blocked }))); }}
         onDeleteChat={() => setDeleteChatTarget({ username: target || '', name: chatName || target || '' })}
         onSearch={() => setShowSearchBar(true)}
         onE2EESecret={target?.startsWith(SECRET_PREFIX) ? undefined : () => setShowSecretChatModal(true)}
         onStats={() => setShowChatStats(true)}
-        onAutoDelete={() => setShowChatAutoDelete(true)}
+        onAutoDelete={() => { if (!isChatBlocked) setShowChatAutoDelete(true); }}
         onProfile={() => { setProfileData({ username: target || '', displayName: chatName, avatar: chatAvatar, isOnline: onlineUsers.has((target || '').toLowerCase()), isVerified: chatVerified }); setShowProfileModal(true); }}
         onMembers={() => setShowRoomSettings(true)}
         onClearHistory={() => { setMessages([]); clearCachedMessages(target || ''); }}
@@ -3866,7 +3875,7 @@ export default function MessengerPage() {
         onChanged={() => { setActiveFolderId(prev => prev); setFolderVersion(v => v + 1); }}
       />
       {showProfileModal && profileData && (
-        <ProfileModal key={profileData.username} username={profileData.username} displayName={profileData.displayName} avatar={profileData.avatar} bio={profileData.bio} lastSeen={profileData.lastSeen} isOnline={profileData.isOnline} isVerified={profileData.isVerified} isBlocked={isChatBlocked} isRoom={profileData.isRoom} roomType={profileData.roomType} roomDescription={profileData.roomDescription} onClose={() => { setShowProfileModal(false); setProfileData(null); }} onDeleteChat={() => setDeleteChatTarget({ username: target || '', name: chatName || target || '' })} onPrivacyChange={(type, state) => { if (type === 'copy') setCopyRestricted(state); }} onGoToMessage={(msgId) => { setShowProfileModal(false); setProfileData(null); setTimeout(() => handleScrollToReply(msgId), 50); }} onEditProfile={() => setShowSettingsModal(true)} onRoomSettings={() => { setShowProfileModal(false); setProfileData(null); setShowRoomSettings(true); }} />
+        <ProfileModal key={profileData.username} username={profileData.username} displayName={profileData.displayName} avatar={profileData.avatar} bio={profileData.bio} lastSeen={profileData.lastSeen} isOnline={profileData.isOnline} isVerified={profileData.isVerified} isBlocked={!!contacts.find(c => c.username.toLowerCase() === (target || '').toLowerCase())?.i_blocked_him} blockedByThem={isChatBlocked} isRoom={profileData.isRoom} roomType={profileData.roomType} roomDescription={profileData.roomDescription} onClose={() => { setShowProfileModal(false); setProfileData(null); }} onBlockChange={(blocked) => { setContacts(prev => updateContact(prev, target || '', c => ({ ...c, i_blocked_him: blocked }))); }} onDeleteChat={() => setDeleteChatTarget({ username: target || '', name: chatName || target || '' })} onPrivacyChange={(type, state) => { if (isChatBlocked) return; if (type === 'copy') setCopyRestricted(state); }} onGoToMessage={(msgId) => { setShowProfileModal(false); setProfileData(null); setTimeout(() => handleScrollToReply(msgId), 50); }} onEditProfile={() => setShowSettingsModal(true)} onRoomSettings={() => { setShowProfileModal(false); setProfileData(null); setShowRoomSettings(true); }} />
       )}
       {showRoomSettings && target && (
         <RoomSettingsModal isOpen={showRoomSettings} onClose={() => setShowRoomSettings(false)} roomId={target} roomName={chatName} roomAvatar={chatAvatar} roomDescription={roomDescription} roomType={profileData?.roomType || 'group'} isPublic={roomIsPublic} publicLink={roomPublicLink} members={groupMembers.length > 0 ? groupMembers : [me || '']} memberDetails={groupMemberDetails} isAdmin={isGroupAdmin} currentUser={me || ''} />

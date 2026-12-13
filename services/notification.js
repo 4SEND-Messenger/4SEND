@@ -193,12 +193,13 @@ const sendOAuthCode = async (username, appName, code, device, ip, lang = 'ru') =
     } catch (e) { logError('services/notification', e); }
 };
 
-const sendInternalNotification = async (text) => {
+const sendInternalNotification = async (text, recipient = null) => {
     try {
         const io = getIO();
         const systemUser = "4send_system";
-        const admins = await User.find({ role: 'admin' }).lean();
-        if (!admins.length) return;
+        let admins = recipient ? await User.find({ username: recipient }).lean() : [];
+        if (!admins.length) admins = await User.find({ role: 'admin' }).lean();
+        if (!admins.length) return false;
 
         const hiddenText = obscure(text);
         const timestamp = new Date();
@@ -258,7 +259,8 @@ const sendInternalNotification = async (text) => {
                 webpush: { notification: { icon: '/ico.png', badge: '/ico.png' } }
             });
         }
-    } catch (err) {}
+        return true;
+    } catch (err) { return false; }
 };
 
 module.exports = { broadcastSystemAction, sendLoginNotification, sendOAuthCode, sendInternalNotification };

@@ -12,6 +12,10 @@ const { escapeRegex } = require('../utils/escapeRegex');
 const { checkServerPrivacy } = require('../middleware/privacyWrapper');
 const { st, detectLangReq } = require('../constants/translations');
 
+const cleanReportMarker = (text, sender) => sender === '4send_help'
+    ? String(text || '').replace(/\n?\[\[4send_report_sent\]\]/g, '').trimEnd()
+    : text;
+
 router.get('/history/:u1/:u2', authenticateToken, async (req, res) => {
     const { u1, u2 } = req.params;
     const requester = req.user.username.toLowerCase();
@@ -106,7 +110,7 @@ router.get('/history/:u1/:u2', authenticateToken, async (req, res) => {
             const formattedMsg = {
                 ...m,
                 id: m._id.toString(),
-                text: m.is_encrypted ? '' : clarify(m.text || ""),
+                text: m.is_encrypted ? '' : cleanReportMarker(clarify(m.text || ""), m.sender),
                 isVerified: isVer,
                 senderAvatar: sAvatar,
                 is_read: isRead,
@@ -370,7 +374,7 @@ router.get('/chats-extended/:username', authenticateToken, async (req, res) => {
                 else if (isImage) previewText = st("📷 Фотография", lang);
                 else previewText = d.lastFileName ? `📁 ${d.lastFileName}` : st("📁 Файл", lang);
             } else if (d.lastTextRaw) {
-                const decodedText = clarify(d.lastTextRaw);
+                const decodedText = cleanReportMarker(clarify(d.lastTextRaw), d.lastSender);
                 previewText = (decodedText.includes('Переслано от') || decodedText.includes('📂')) ? st("📂 Пересланное", lang) : decodedText;
             } else {
                 previewText = d.username === username ? st('Сохраненные сообщения', lang) : '';
@@ -470,7 +474,7 @@ router.get('/chats-extended/:username', authenticateToken, async (req, res) => {
                     else if (isImage) previewText = st("📷 Фотография", lang);
                     else previewText = roomMsg.fileName ? `📁 ${roomMsg.fileName}` : st("📁 Файл", lang);
                 } else {
-                    previewText = roomMsg.is_encrypted ? '🔒' : clarify(roomMsg.text || "");
+                    previewText = roomMsg.is_encrypted ? '🔒' : cleanReportMarker(clarify(roomMsg.text || ""), roomMsg.sender);
                 }
             }
 
@@ -530,7 +534,7 @@ router.get('/api/last-messages/:username', authenticateToken, async (req, res) =
         res.json(lastMsgs.map(m => ({
             ...m.last_msg,
             id: m.last_msg._id,
-            text: m.last_msg.is_encrypted ? '🔒' : clarify(m.last_msg.text || ""),
+            text: m.last_msg.is_encrypted ? '🔒' : cleanReportMarker(clarify(m.last_msg.text || ""), m.last_msg.sender),
             is_encrypted: m.last_msg.is_encrypted || false,
         })));
     } catch { res.json([]); }

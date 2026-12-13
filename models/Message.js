@@ -31,6 +31,7 @@ const MessageSchema = new mongoose.Schema({
     callDuration: { type: Number, default: 0 },
     callWithVideo: { type: Boolean, default: false },
     tempId: { type: String, default: null, maxlength: 100 },
+    reportSent: { type: Boolean, default: false },
     last_notified: { type: Date },
     timestamp: { type: Date, default: Date.now, index: true }
 });

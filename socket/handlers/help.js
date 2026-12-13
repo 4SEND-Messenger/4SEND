@@ -7,7 +7,8 @@ const { getIO } = require('../io');
 const { logError } = require('../../utils/logError');
 const { sendInternalNotification } = require('../../services/notification');
 
-const REPORT_MARKER = '\n[[4send_report_sent]]';
+const REPORT_MARKER = '[[4send_report_sent]]';
+const REPORT_MARKER_RE = /\n?\[\[4send_report_sent\]\]/g;
 const REPORT_COOLDOWN_MS = 15000;
 const recentReports = new Map();
 
@@ -183,13 +184,13 @@ const handleHelpBotReply = async (user, userText, dialogId, lang = 'ru', clientI
             dialog_id: dialogId,
             sender: botName,
             timestamp: { $gte: new Date(Date.now() - 10 * 60 * 1000) }
-        }).select({ text: 1 }).lean();
-        const reportAlreadySent = recent.some(m => (clarify(m.text) || '').includes(REPORT_MARKER));
+        }).select({ text: 1, reportSent: 1 }).lean();
+        const reportAlreadySent = recent.some(m => m.reportSent === true || (clarify(m.text) || '').includes(REPORT_MARKER));
 
         const rawContents = history
             .filter(m => m._id.toString() !== botMsgDoc._id.toString())
             .map(m => {
-                const clean = (clarify(m.text) || '').replace(REPORT_MARKER, '').trim();
+                const clean = (clarify(m.text) || '').replace(REPORT_MARKER_RE, '').trim();
                 return clean ? { role: m.sender === botName ? 'model' : 'user', parts: [{ text: clean }] } : null;
             })
             .filter(Boolean);
@@ -288,13 +289,13 @@ const handleHelpBotReply = async (user, userText, dialogId, lang = 'ru', clientI
             visibleReply = st("Извините, не удалось подготовить ответ. Попробуйте, пожалуйста, ещё раз.", lang);
         }
 
-        const storedReply = reportSent ? `${visibleReply}${REPORT_MARKER}` : visibleReply;
-        const finalHiddenText = obscure(storedReply);
-        await Message.updateOne({ _id: botMsgDoc._id }, { $set: { text: finalHiddenText } });
+        const cleanReply = visibleReply.replace(REPORT_MARKER_RE, '').trim();
+        const finalHiddenText = obscure(cleanReply);
+        await Message.updateOne({ _id: botMsgDoc._id }, { $set: { text: finalHiddenText, reportSent: reportSent === true } });
         await Dialog.updateOne({ dialog_id: dialogId }, { $set: { lastMessageText: finalHiddenText } });
 
         if (io) {
-            io.to(user).emit('msg_updated', { id: botMsgDoc._id.toString(), text: visibleReply });
+            io.to(user).emit('msg_updated', { id: botMsgDoc._id.toString(), text: cleanReply });
             io.to(user).emit('update_chat_list');
         }
     } catch (err) {

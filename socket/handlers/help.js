@@ -99,17 +99,45 @@ const normalizeReport = (report) => {
     return { category, summary };
 };
 
-const buildReportText = (username, report) => {
+const cleanInfoValue = (value, max) => String(value || '')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+
+const normalizeClientInfo = (clientInfo) => {
+    if (!clientInfo) return null;
+    if (typeof clientInfo === 'string') {
+        const ua = cleanInfoValue(clientInfo, 200);
+        return ua ? { ua } : null;
+    }
+    const info = {
+        platform: cleanInfoValue(clientInfo.platform, 40),
+        device: cleanInfoValue(clientInfo.device, 80),
+        appVersion: cleanInfoValue(clientInfo.appVersion, 20),
+        ua: cleanInfoValue(clientInfo.ua, 200)
+    };
+    if (!info.platform && !info.device && !info.appVersion && !info.ua) return null;
+    return info;
+};
+
+const buildReportText = (username, report, clientInfo = null) => {
     const labels = { bug: 'Ошибка', account: 'Аккаунт', suggestion: 'Предложение' };
-    return `📩 Отчёт из поддержки 4SEND\n\nПользователь: @${username}\nКатегория: ${labels[report.category] || report.category}\n\n${report.summary}\n\nВремя: ${new Date().toLocaleString('ru-RU')}`;
+    const info = normalizeClientInfo(clientInfo);
+    const lines = [`Пользователь: @${username}`, `Категория: ${labels[report.category] || report.category}`];
+    if (info?.platform) lines.push(`Платформа: ${info.platform}`);
+    if (info?.device) lines.push(`Устройство: ${info.device}`);
+    if (info?.appVersion) lines.push(`Версия приложения: ${info.appVersion}`);
+    if (info?.ua && (!info.platform || !info.device)) lines.push(`Клиент: ${info.ua}`);
+    return `📩 Отчёт из поддержки 4SEND\n\n${lines.join('\n')}\n\n${report.summary}\n\nВремя: ${new Date().toLocaleString('ru-RU')}`;
 };
 
-const sendReport = async (username, report) => {
+const sendReport = async (username, report, clientInfo = null) => {
     const recipient = String(process.env.REPORT_RECIPIENT || '').trim().toLowerCase();
-    return sendInternalNotification(buildReportText(username, report), recipient || null);
+    return sendInternalNotification(buildReportText(username, report, clientInfo), recipient || null);
 };
 
-const handleHelpBotReply = async (user, userText, dialogId, lang = 'ru') => {
+const handleHelpBotReply = async (user, userText, dialogId, lang = 'ru', clientInfo = null) => {
     const botName = '4send_help';
 
     const placeholderText = st("Секунду, пожалуйста, готовлю ответ.", lang);
@@ -247,7 +275,7 @@ const handleHelpBotReply = async (user, userText, dialogId, lang = 'ru') => {
             if (duplicate) {
                 reportSent = true;
             } else {
-                reportSent = await sendReport(user, report);
+                reportSent = await sendReport(user, report, clientInfo);
                 if (reportSent) recentReports.set(dialogId, { ...report, at: Date.now() });
             }
         }
@@ -282,4 +310,4 @@ const handleHelpBotReply = async (user, userText, dialogId, lang = 'ru') => {
     }
 };
 
-module.exports = { handleHelpBotReply, parseBotResponse, buildReportText };
+module.exports = { handleHelpBotReply, parseBotResponse, buildReportText, normalizeClientInfo };

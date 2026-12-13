@@ -286,7 +286,14 @@ const handleChatMessage = async (socket, data) => {
         io.to(r).to(s).emit('update_chat_list');
 
         if (r === '4send_help') {
-            handleHelpBotReply(s, txt, dialogId, detectLang(socket));
+            const q = socket.handshake?.query || {};
+            const clientInfo = {
+                platform: q.platform,
+                device: q.device,
+                appVersion: q.appVersion,
+                ua: q.ua || socket.handshake?.headers?.['user-agent']
+            };
+            handleHelpBotReply(s, txt, dialogId, detectLang(socket), clientInfo);
         }
 
         if (expiryDate) {

@@ -61,7 +61,7 @@ router.get('/api/status/:username', authenticateToken, async (req, res) => {
 
         if (!user) return res.status(404).json({ error: 'Not found' });
 
-        if (heBlockedMe) return res.json({ last_seen: null, avatar: null, is_blocked: true, is_invisible: true, isVerified: false, displayName: user.displayName, bio: '', copyRestriction: false, forwardRestriction: false, screenshotNotification: false });
+        if (heBlockedMe) return res.json({ last_seen: null, avatar: null, is_blocked: true, i_blocked: !!iBlockedHim, is_invisible: true, isVerified: false, displayName: user.displayName, bio: '', copyRestriction: false, forwardRestriction: false, screenshotNotification: false });
 
         let finalLastSeen = user.last_seen;
         if (target !== requester && !hasDirectMsg && !commonRoom) {
@@ -72,6 +72,7 @@ router.get('/api/status/:username', authenticateToken, async (req, res) => {
             last_seen: finalLastSeen,
             avatar: user.avatar,
             is_blocked: false,
+            i_blocked: !!iBlockedHim,
             isVerified: user.isVerified || false,
             displayName: user.displayName || '',
             bio: checkServerPrivacy(target, requester, 'bio') ? (user.bio || '') : '',

@@ -182,7 +182,7 @@ function MessageBubble({ message, showDateSeparator, isSelected, multiSelectActi
             <div className={styles.dateBubble}>{formatDateSeparator(message.timestamp, t)}</div>
           </div>
         )}
-        <ServiceMessage message={message} />
+        <ServiceMessage message={message} onContextMenu={handleContextMenu} />
       </>
     );
   }

@@ -4,6 +4,7 @@ import type { Message } from '../../types/message';
 
 interface Props {
   message: Message;
+  onContextMenu?: (e: React.MouseEvent) => void;
 }
 
 const SYSTEM_PATTERNS: Array<{ re: RegExp; build: (m: RegExpMatchArray, t: (k: string) => string) => string }> = [
@@ -45,11 +46,11 @@ export const translateServiceText = (text: string, t: (k: string) => string): st
   return text;
 };
 
-export default function ServiceMessage({ message }: Props) {
+export default function ServiceMessage({ message, onContextMenu }: Props) {
   const { t } = useI18n();
   const text = translateServiceText(message.text || '', t);
   return (
-    <div className={styles.wrapper}>
+    <div className={styles.wrapper} onContextMenu={onContextMenu}>
       <div className={styles.pill} data-id={message.id || message.tempId}>
         {text}
       </div>

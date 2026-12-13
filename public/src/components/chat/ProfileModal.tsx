@@ -105,7 +105,7 @@ export default function ProfileModal({ username, displayName, avatar, bio, lastS
       setPrivacyValues({
         copy: !!status?.copyRestriction,
         forward: !!status?.forwardRestriction,
-        screenshot: !!status?.screenshotNotification,
+        screenshot: status?.screenshotNotification !== false,
       });
     } catch {
       setPrivacyValues({ copy: false, forward: false, screenshot: false });

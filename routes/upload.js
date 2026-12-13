@@ -102,7 +102,7 @@ const upload = multer({
 });
 
 const extList = {
-    img: ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg', '.ico', '.bmp', '.tiff', '.tif', '.heic', '.heif'],
+    img: ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg', '.ico', '.bmp', '.tiff', '.tif', '.heic', '.heif', '.avif', '.jfif'],
     audio: ['.mp3', '.wav', '.ogg', '.m4a', '.flac', '.opus'],
     video: ['.mp4', '.webm', '.mov', '.avi', '.mkv', '.wmv', '.flv', '.m4v'],
     doc: ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.csv', '.rtf', '.odt', '.ods', '.odp'],
@@ -117,7 +117,7 @@ const extList = {
 };
 const allowedExts = Object.values(extList).flat();
 const imgExts = extList.img;
-const sharpExts = ['.jpg', '.jpeg', '.png', '.webp', '.tiff', '.tif', '.heic', '.heif', '.ico', '.bmp'];
+const sharpExts = ['.jpg', '.jpeg', '.png', '.webp', '.tiff', '.tif', '.heic', '.heif', '.ico', '.bmp', '.avif'];
 
 const blockedCloudinaryExts = ['.apk', '.app', '.bat', '.bin', '.cmd', '.com', '.command', '.cpl', '.csh', '.exe', '.gadget', '.inf1', '.ins', '.inx', '.ipa', '.isu', '.job', '.jse', '.ksh', '.lnk', '.msc', '.msi', '.msp', '.mst', '.osx', '.out', '.paf', '.pif', '.prg', '.ps1', '.reg', '.rgs', '.run', '.sct', '.shb', '.shs', '.u3p', '.vb', '.vbe', '.vbs', '.vbscript', '.workflow', '.ws', '.wsf'];
 
@@ -170,18 +170,20 @@ router.post('/upload', authenticateToken, uploadLimiter, handleUploadSingle, asy
             return res.status(400).json({ error: st('Недопустимый формат файла', detectLangReq(req)) });
         }
 
+            let skipProcess = false;
             if (imgExts.includes(ext)) {
             if (!(await verifyUploadedFile(safePath, ext))) {
-                if (fs.existsSync(safePath)) await fsPromises.unlink(safePath);
-                return res.status(400).json({ error: st('Неподдерживаемый тип медиа', detectLangReq(req)) });
+                skipProcess = true;
             }
         }
 
-        try {
-            finalPath = await processMedia(safePath, ext);
-        } catch (procErr) {
-            if (fs.existsSync(safePath)) await fsPromises.unlink(safePath);
-            return res.status(400).json({ error: st('Неподдерживаемый тип медиа', detectLangReq(req)) });
+        if (!skipProcess) {
+            try {
+                finalPath = await processMedia(safePath, ext);
+            } catch (procErr) {
+                logError('routes/upload', procErr);
+                finalPath = safePath;
+            }
         }
 
         const uploadOpts = {
@@ -194,9 +196,14 @@ router.post('/upload', authenticateToken, uploadLimiter, handleUploadSingle, asy
         try {
             result = await cloudinary.uploader.upload(uploadPath, uploadOpts);
         } catch (cloudErr) {
-            if (uploadPath !== finalPath) await fsPromises.unlink(uploadPath).catch(() => {});
-            if (fs.existsSync(finalPath)) await fsPromises.unlink(finalPath);
-            return res.status(400).json({ error: st('Неподдерживаемый тип медиа', detectLangReq(req)) });
+            try {
+                result = await cloudinary.uploader.upload(uploadPath, { ...uploadOpts, resource_type: 'raw' });
+            } catch (rawErr) {
+                logError('routes/upload', rawErr);
+                if (uploadPath !== finalPath) await fsPromises.unlink(uploadPath).catch(() => {});
+                if (fs.existsSync(finalPath)) await fsPromises.unlink(finalPath);
+                return res.status(400).json({ error: st('Неподдерживаемый тип медиа', detectLangReq(req)) });
+            }
         }
         if (uploadPath !== finalPath) await fsPromises.unlink(uploadPath).catch(() => {});
         if (fs.existsSync(finalPath)) await fsPromises.unlink(finalPath);
@@ -232,18 +239,20 @@ router.post('/upload-multiple', authenticateToken, uploadLimiter, handleUploadMu
                 continue;
             }
 
+        let skipProcess = false;
         if (imgExts.includes(ext)) {
                 if (!(await verifyUploadedFile(safePath, ext))) {
-                    if (fs.existsSync(safePath)) await fsPromises.unlink(safePath);
-                    continue;
+                    skipProcess = true;
                 }
             }
 
-            try {
-                finalPath = await processMedia(safePath, ext);
-            } catch {
-                if (fs.existsSync(safePath)) await fsPromises.unlink(safePath);
-                continue;
+            if (!skipProcess) {
+                try {
+                    finalPath = await processMedia(safePath, ext);
+                } catch (procErr) {
+                    logError('routes/upload', procErr);
+                    finalPath = safePath;
+                }
             }
 
             const uploadOpts = {
@@ -256,9 +265,14 @@ router.post('/upload-multiple', authenticateToken, uploadLimiter, handleUploadMu
             try {
                 result = await cloudinary.uploader.upload(uploadPath, uploadOpts);
             } catch {
-                if (uploadPath !== finalPath) await fsPromises.unlink(uploadPath).catch(() => {});
-                if (fs.existsSync(finalPath)) await fsPromises.unlink(finalPath);
-                continue;
+                try {
+                    result = await cloudinary.uploader.upload(uploadPath, { ...uploadOpts, resource_type: 'raw' });
+                } catch (rawErr) {
+                    logError('routes/upload', rawErr);
+                    if (uploadPath !== finalPath) await fsPromises.unlink(uploadPath).catch(() => {});
+                    if (fs.existsSync(finalPath)) await fsPromises.unlink(finalPath);
+                    continue;
+                }
             }
             if (uploadPath !== finalPath) await fsPromises.unlink(uploadPath).catch(() => {});
             if (fs.existsSync(finalPath)) await fsPromises.unlink(finalPath);

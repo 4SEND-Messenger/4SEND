@@ -62,6 +62,8 @@ const handleChatMessage = async (socket, data) => {
             ? data.fileUrls.filter(isAllowedMediaUrl).map(u => u.trim()).slice(0, 10)
             : [];
         const safeFileName = typeof data.fileName === 'string' ? data.fileName.slice(0, 255) : null;
+        const safeDuration = data.isAudio === true && Number.isFinite(Number(data.duration)) && Number(data.duration) > 0 ? Math.min(Number(data.duration), 3600) : null;
+        const safeWaveform = Array.isArray(data.waveform) ? data.waveform.filter(n => Number.isFinite(n)).slice(0, 200) : undefined;
 
         // Клиент не может подменить служебные поля: isService, callType,
         // callDuration, read_by. Раньше они уходили через ...data.
@@ -116,6 +118,7 @@ const handleChatMessage = async (socket, data) => {
                 fileUrls: safeFileUrls,
                 fileName: safeFileName,
                 isAudio: data.isAudio === true, isMusic: data.isMusic === true, isVideoNote: data.isVideoNote === true,
+                duration: safeDuration, waveform: safeWaveform,
                 is_encrypted: encFields.is_encrypted === true,
                 encrypted_text: encFields.encrypted_text,
                 encrypted_ratchet_key: encFields.encrypted_ratchet_key,
@@ -134,6 +137,7 @@ const handleChatMessage = async (socket, data) => {
                 id: newMsgDoc._id.toString(), sender: s, receiver: r, text: data.is_encrypted === true ? '' : txt,
                 fileUrl: newMsgDoc.fileUrl, fileUrls: newMsgDoc.fileUrls, fileName: newMsgDoc.fileName,
                 isAudio: newMsgDoc.isAudio, isMusic: newMsgDoc.isMusic, isVideoNote: newMsgDoc.isVideoNote,
+                duration: newMsgDoc.duration, waveform: newMsgDoc.waveform,
                 ...encFields,
                 tempId: safeTempId, reply_to_id: safeReplyId, timestamp: newMsgDoc.timestamp, isVerified: senderUser?.isVerified || false,
                 expires_at: newMsgDoc.expires_at, senderAvatar: senderUser?.avatar || null, is_read: false,

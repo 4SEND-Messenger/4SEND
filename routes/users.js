@@ -77,7 +77,7 @@ router.get('/api/status/:username', authenticateToken, async (req, res) => {
             bio: checkServerPrivacy(target, requester, 'bio') ? (user.bio || '') : '',
             copyRestriction: dialog ? dialog.copyRestriction : false,
             forwardRestriction: dialog ? dialog.forwardRestriction : false,
-            screenshotNotification: dialog ? dialog.screenshotNotification : false
+            screenshotNotification: dialog ? dialog.screenshotNotification !== false : true
         });
     } catch {
         res.status(500).json({ last_seen: null, avatar: null, isVerified: false, displayName: '', bio: '', copyRestriction: false, forwardRestriction: false, screenshotNotification: false });

@@ -11,6 +11,8 @@ const MessageSchema = new mongoose.Schema({
     isAudio: { type: Boolean, default: false },
     isMusic: { type: Boolean, default: false },
     isVideoNote: { type: Boolean, default: false },
+    duration: { type: Number, default: null },
+    waveform: { type: [Number], default: undefined },
     reply_to: { type: String, default: null, maxlength: 300 },
     reply_to_id: { type: String, default: null, maxlength: 100, index: true },
     is_read: { type: Boolean, default: false },

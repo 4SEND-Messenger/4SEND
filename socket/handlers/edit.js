@@ -16,7 +16,21 @@ const handleDeleteMsg = async (socket, id) => {
         const query = mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { tempId: id, sender: socket.username };
         const msg = await Message.findOne(query).lean();
 
-        if (!msg || msg.sender !== socket.username) return;
+        if (!msg) return;
+        let canDelete = msg.sender === socket.username;
+        if (!canDelete) {
+            const text = clarify(msg.text || '');
+            const isService = msg.isService === true || /\S+\s+(закрепил|открепил|переслал|включил\(а\)|выключил\(а\)|сделал\(а\)|открыл\(а\)|скрыл\(а\)|установил\(а\)|отключил\(а\))/.test(text);
+            if (isService) {
+                if (msg.receiver && msg.receiver.startsWith('room_')) {
+                    const room = await Room.findOne({ roomId: msg.receiver }).select('members').lean();
+                    canDelete = !!room && room.members.includes(socket.username);
+                } else {
+                    canDelete = msg.sender === socket.username || msg.receiver === socket.username;
+                }
+            }
+        }
+        if (!canDelete) return;
 
         const urlsToCheck = [];
         if (msg.fileUrl && msg.fileUrl.includes('cloudinary.com')) urlsToCheck.push(msg.fileUrl);

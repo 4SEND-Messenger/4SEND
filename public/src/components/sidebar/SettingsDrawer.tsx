@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuthContext } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
 import { useI18n } from '../../hooks/useI18n';
@@ -26,14 +26,19 @@ export default function SettingsDrawer({ isOpen, onClose, onOpenSettings, onOpen
   const [showMultiAccount, setShowMultiAccount] = useState(false);
   const [closing, setClosing] = useState(false);
 
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   useEffect(() => {
     if (!closing) return;
     const timer = setTimeout(() => {
       setClosing(false);
-      onClose();
+      onCloseRef.current();
     }, 250);
     return () => clearTimeout(timer);
-  }, [closing, onClose]);
+  }, [closing]);
 
   const handleClose = useCallback(() => {
     if (closing) return;

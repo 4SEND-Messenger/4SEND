@@ -16,7 +16,7 @@ const RoomSchema = new mongoose.Schema({
     copyRestriction: { type: Boolean, default: false },
     autoDeleteTimer: { type: Number, default: 0 },
     forwardRestriction: { type: Boolean, default: false },
-    screenshotNotification: { type: Boolean, default: false }
+    screenshotNotification: { type: Boolean, default: true }
 });
 
 RoomSchema.index({ members: 1 });

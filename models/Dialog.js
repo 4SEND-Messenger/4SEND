@@ -18,7 +18,7 @@ const DialogSchema = new mongoose.Schema({
     lastCallType: { type: String, default: null },
     lastCallDuration: { type: Number, default: 0 },
     lastCallWithVideo: { type: Boolean, default: false },
-    screenshotNotification: { type: Boolean, default: false },
+    screenshotNotification: { type: Boolean, default: true },
     lastIsEncrypted: { type: Boolean, default: false }
 });
 

@@ -3162,6 +3162,13 @@ export default function MessengerPage() {
 
       {contextMenu && (
         <div className={`${styles.contextMenu} ${ctxMenuClosing ? styles.contextMenuClosing : ''}`} style={{ top: Math.min(contextMenu.y, window.innerHeight - 300), left: Math.min(contextMenu.x, window.innerWidth - 240), maxHeight: window.innerHeight - Math.min(contextMenu.y, window.innerHeight - 300) - 20 }}>
+          {(contextMenu.msg.isService || /\S+\s+(закрепил|открепил|переслал|включил\(а\)|выключил\(а\)|сделал\(а\)|открыл\(а\)|скрыл\(а\)|установил\(а\)|отключил\(а\))/.test(contextMenu.msg.text || '')) ? (
+            <div className={`${styles.ctxMenuItem} ${styles.ctxMenuDanger}`} onClick={handleDelete}>
+              <svg viewBox="0 0 24 24" className={`${styles.ctxMenuIcon} ${styles.ctxMenuDangerIcon}`}><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" /></svg>
+              {t('Удалить')}
+            </div>
+          ) : (
+          <>
           <div className={styles.ctxReactions}>
             {['👍', '❤️', '😆', '😮', '😡'].map(emoji => (
               <button key={emoji} className={styles.ctxReactionBtn} onClick={() => {
@@ -3191,19 +3198,19 @@ export default function MessengerPage() {
               {t('Переслать')}
             </div>
           )}
-          {contextMenu.msg.fileUrl && (
+          {!copyRestricted && contextMenu.msg.fileUrl && (
             <div className={styles.ctxMenuItem} onClick={handleDownloadFile}>
               <svg viewBox="0 0 24 24" className={styles.ctxMenuIcon}><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" /></svg>
               {t('Скачать')}
             </div>
           )}
-          {isStickerMsg() && (
+          {!copyRestricted && isStickerMsg() && (
             <div className={styles.ctxMenuItem} onClick={handleSaveSticker}>
               <svg viewBox="0 0 24 24" className={styles.ctxMenuIcon}><path d="M12 2L2 22h20L12 2zm0 3.83L18.17 19H5.83L12 5.83z" /></svg>
               {t('Сохранить в Стикеры')}
             </div>
           )}
-          {isGifMsg() && (
+          {!copyRestricted && isGifMsg() && (
             <div className={styles.ctxMenuItem} onClick={handleSaveGif}>
               <svg viewBox="0 0 24 24" className={styles.ctxMenuIcon}><path d="M19 19H5V5h14v14zM5 3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2H5zm6.5 10h-2v-2h2v2zm0-4h-2V7h2v2zm4 4h-2v-2h2v2zm0-4h-2V7h2v2z" /></svg>
               {t('Сохранить в GIF')}
@@ -3261,6 +3268,8 @@ export default function MessengerPage() {
                 {t('Удалить')}
               </div>
             </>
+          )}
+          </>
           )}
         </div>
       )}

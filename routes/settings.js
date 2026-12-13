@@ -204,11 +204,11 @@ router.post('/api/screenshot-notify', authenticateToken, async (req, res) => {
         let isEnabled = false;
         if (target.startsWith('room_')) {
             const room = await Room.findOne({ roomId: target }).lean();
-            if (room && room.screenshotNotification) isEnabled = true;
+            if (room && room.screenshotNotification !== false) isEnabled = true;
         } else {
             const dialogId = getDialogId(me, target);
             const dialog = await Dialog.findOne({ dialog_id: dialogId }).lean();
-            if (dialog && dialog.screenshotNotification) isEnabled = true;
+            if (dialog && dialog.screenshotNotification !== false) isEnabled = true;
         }
 
         if (isEnabled) {

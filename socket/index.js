@@ -10,7 +10,7 @@ const { handleForwardMessage } = require('./handlers/forward');
 const { handleSetReaction } = require('./handlers/reaction');
 const { handleChatMessage } = require('./handlers/message');
 const { handlePinRequest, handleUnpinRequest } = require('./handlers/pin');
-const { handleMarkRead, handleClearHistory } = require('./handlers/read');
+const { handleMarkRead, handleMarkListened, handleClearHistory } = require('./handlers/read');
 const { handleDeleteMsg, handleEditMsg } = require('./handlers/edit');
 const { handleSearchUser } = require('./handlers/search');
 const { handleTyping } = require('./handlers/typing');
@@ -83,6 +83,7 @@ const initSocket = (server) => {
         socket.on('pin_request', safe((data) => handlePinRequest(socket, data)));
         socket.on('unpin_request', safe((data) => handleUnpinRequest(socket, data)));
         socket.on('mark_read', safe((data) => handleMarkRead(socket, data)));
+        socket.on('mark_listened', safe((data) => handleMarkListened(socket, data)));
         socket.on('delete_msg', safe((id) => handleDeleteMsg(socket, id)));
         socket.on('edit_msg', safe((data) => handleEditMsg(socket, data)));
         socket.on('search_user', safe((query) => handleSearchUser(socket, query)));

@@ -17,6 +17,7 @@ const MessageSchema = new mongoose.Schema({
     reply_to_id: { type: String, default: null, maxlength: 100, index: true },
     is_read: { type: Boolean, default: false },
     read_by: [{ type: String }],
+    listened_by: [{ type: String }],
     is_edited: { type: Boolean, default: false },
     expires_at: { type: Date, default: null },
     isService: { type: Boolean, default: false },

@@ -48,6 +48,28 @@ const handleMarkRead = async (socket, data = {}) => {
     } catch (e) { logError('socket/handlers/read', e); }
 };
 
+const handleMarkListened = async (socket, data = {}) => {
+    try {
+        const me = socket.username ? socket.username.toLowerCase() : '';
+        const id = String(data.messageId || data.id || '');
+        if (!me || !id) return;
+        const msg = await Message.findById(id).select({ sender: 1, receiver: 1 }).lean();
+        if (!msg) return;
+        let targets = [];
+        if (String(msg.receiver || '').startsWith('room_')) {
+            const room = await Room.findOne({ roomId: msg.receiver }).select({ members: 1 }).lean();
+            if (!room || !room.members.includes(me)) return;
+            targets = room.members.filter(m => m !== me);
+        } else {
+            if (msg.sender !== me && msg.receiver !== me) return;
+            targets = [msg.sender === me ? msg.receiver : msg.sender];
+        }
+        await Message.updateOne({ _id: id }, { $addToSet: { listened_by: me } });
+        const io = getIO();
+        targets.forEach(u => io.to(u).emit('message_listened', { id, by: me }));
+    } catch (e) { logError('socket/handlers/read', e); }
+};
+
 const handleClearHistory = async (socket, data = {}) => {
     try {
         const { contact } = data;
@@ -63,4 +85,4 @@ const handleClearHistory = async (socket, data = {}) => {
     } catch (e) { logError('socket/handlers/read', e); }
 };
 
-module.exports = { handleMarkRead, handleClearHistory };
+module.exports = { handleMarkRead, handleMarkListened, handleClearHistory };

@@ -140,7 +140,7 @@ const handleChatMessage = async (socket, data) => {
                 duration: newMsgDoc.duration, waveform: newMsgDoc.waveform,
                 ...encFields,
                 tempId: safeTempId, reply_to_id: safeReplyId, timestamp: newMsgDoc.timestamp, isVerified: senderUser?.isVerified || false,
-                expires_at: newMsgDoc.expires_at, senderAvatar: senderUser?.avatar || null, is_read: false,
+                expires_at: newMsgDoc.expires_at, senderAvatar: senderUser?.avatar || null, is_read: false, listened_by: [],
                 displayName: senderUser?.displayName || s
             };
 
@@ -275,7 +275,7 @@ const handleChatMessage = async (socket, data) => {
             isAudio: newMsgDoc.isAudio, isMusic: newMsgDoc.isMusic, isVideoNote: newMsgDoc.isVideoNote,
             ...encFields,
             tempId: safeTempId, reply_to_id: safeReplyId, timestamp: newMsgDoc.timestamp, isVerified: senderUser?.isVerified || false,
-            expires_at: newMsgDoc.expires_at, senderAvatar: senderUser?.avatar || null, is_read: false,
+            expires_at: newMsgDoc.expires_at, senderAvatar: senderUser?.avatar || null, is_read: false, listened_by: [],
             displayName: senderUser?.displayName || s
         };
 

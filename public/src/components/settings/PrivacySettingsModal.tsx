@@ -34,6 +34,12 @@ const SECTIONS = [
       { key: 'search', label: 'Кто может меня найти' },
     ],
   },
+  {
+    titleKey: 'ГРУППЫ И КАНАЛЫ',
+    items: [
+      { key: 'group_invites', label: 'Кто может добавлять меня в группы и каналы' },
+    ],
+  },
 ];
 
 const VALUE_LABELS: Record<string, string> = {

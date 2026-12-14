@@ -41,6 +41,21 @@ router.get('/api/room/:id', authenticateToken, async (req, res) => {
             });
         }
         pruneBanned(room);
+        room.memberCount = (room.members || []).length;
+        const hideMembers = room.type === 'channel' && getRole(room, me) === 'member';
+        if (hideMembers) {
+            room.members = [];
+            room.memberDetails = [];
+            room.admins = [];
+            delete room.banned;
+            delete room.joinRequests;
+            delete room.inviteLink;
+            if (room.discussionGroupId) {
+                const dgPreview = await Room.findOne({ roomId: room.discussionGroupId }).select('name type').lean();
+                room.discussionGroupName = dgPreview ? dgPreview.name : null;
+            }
+            return res.json(room);
+        }
         const users = await User.find({ username: { $in: room.members } }).select('username displayName avatar isVerified').lean();
         room.memberDetails = users.map(u => ({ ...u, role: getRole(room, u.username), rights: getRights(room, u.username) }));
         room.myRole = getRole(room, me);

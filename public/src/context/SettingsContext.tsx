@@ -132,11 +132,11 @@ const initialSettings: SettingsState = {
   language: 'ru' as const,
   privacyState: {
     avatar: 'all', bio: 'all', status: 'all', messages: 'all',
-    calls: 'all', voice_video: 'all', forwards: 'all', search: 'all'
+    calls: 'all', voice_video: 'all', forwards: 'all', search: 'all', group_invites: 'all'
   },
   privacyExceptions: {
     avatar: [], bio: [], status: [], messages: [],
-    calls: [], voice_video: [], forwards: [], search: []
+    calls: [], voice_video: [], forwards: [], search: [], group_invites: []
   },
   isAppLocked: false,
   pin: null,
@@ -710,6 +710,7 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
         voice_video: storedPrivacy.voice_video || 'all',
         forwards: storedPrivacy.forwards || 'all',
         search: storedPrivacy.search || 'all',
+        group_invites: storedPrivacy.group_invites || 'all',
       },
       privacyExceptions: {
         avatar: storedPrivacy.exceptions?.avatar || [],
@@ -720,6 +721,7 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
         voice_video: storedPrivacy.exceptions?.voice_video || [],
         forwards: storedPrivacy.exceptions?.forwards || [],
         search: storedPrivacy.exceptions?.search || [],
+        group_invites: storedPrivacy.exceptions?.group_invites || [],
       },
     };
     applyCssVars(initial);

@@ -130,7 +130,8 @@ export default function CreateGroupModal({ isOpen, onClose, onCreated }: CreateG
       onClick={handleClose}>
       <div className={`${styles.modal} ${entered && !closing ? styles.modalOpen : ''} ${closing ? styles.modalClosing : ''}`}
         onClick={e => e.stopPropagation()}>
-        <h3 className={styles.title}>{t('Создать')}</h3>
+        <button className={styles.closeBtn} onClick={handleClose} aria-label={t('Закрыть')}>&#10005;</button>
+        <h3 className={styles.title}>{roomType === 'channel' ? t('Новый канал') : t('Новая группа')}</h3>
 
         <div className={styles.avatarCircle} onClick={handleAvatarClick}>
           {avatarPreview ? (
@@ -143,31 +144,43 @@ export default function CreateGroupModal({ isOpen, onClose, onCreated }: CreateG
         </div>
         <input ref={fileInputRef} type="file" hidden accept="image/*" onChange={handleAvatarChange} />
 
+        <span className={styles.fieldLabel}>{t('Название')}</span>
         <input className={styles.input} type="text" maxLength={128}
           placeholder={t('Название')} value={name}
           onChange={e => setName(e.target.value)} />
 
+        <span className={styles.fieldLabel}>{t('Описание')}</span>
         <textarea className={styles.textarea} maxLength={100}
           placeholder={t('Описание')} value={description}
           onChange={e => setDescription(e.target.value)} />
 
-        <input className={styles.input} type="text"
-          placeholder={t('Юзернеймы через запятую')} value={membersText}
-          onChange={e => setMembersText(e.target.value)} />
-
-        <div className={styles.toggleGroup}>
-          <button className={`${styles.toggleBtn} ${roomType === 'group' ? styles.toggleActive : ''}`}
-            onClick={() => setRoomType('group')}>{t('Группа')}</button>
-          <button className={`${styles.toggleBtn} ${roomType === 'channel' ? styles.toggleActive : ''}`}
-            onClick={() => setRoomType('channel')}>{t('Канал')}</button>
+        <span className={styles.fieldLabel}>{t('Тип')}</span>
+        <div className={styles.typeGroup}>
+          <button type="button" className={`${styles.typeCard} ${roomType === 'group' ? styles.typeCardActive : ''}`}
+            onClick={() => setRoomType('group')}>
+            <span className={styles.typeCardTitle}>{t('Группа')}</span>
+            <span className={styles.typeCardHint}>{t('Общение участников')}</span>
+          </button>
+          <button type="button" className={`${styles.typeCard} ${roomType === 'channel' ? styles.typeCardActive : ''}`}
+            onClick={() => setRoomType('channel')}>
+            <span className={styles.typeCardTitle}>{t('Канал')}</span>
+            <span className={styles.typeCardHint}>{t('Публикации для подписчиков')}</span>
+          </button>
         </div>
 
+        <span className={styles.fieldLabel}>{t('Доступ')}</span>
         <div className={styles.toggleGroup}>
           <button className={`${styles.toggleBtn} ${roomPrivacy === 'private' ? styles.toggleActive : ''}`}
             onClick={() => setRoomPrivacy('private')}>{t('Частный')}</button>
           <button className={`${styles.toggleBtn} ${roomPrivacy === 'public' ? styles.toggleActive : ''}`}
             onClick={() => setRoomPrivacy('public')}>{t('Публичный')}</button>
         </div>
+
+        <span className={styles.fieldLabel}>{t('Участники')}</span>
+        <input className={styles.input} type="text"
+          placeholder={t('Юзернеймы через запятую')} value={membersText}
+          onChange={e => setMembersText(e.target.value)} />
+        <span className={styles.hint}>{t('Будут добавлены, если их настройки приватности это разрешают')}</span>
 
         <div className={styles.buttonRow}>
           <button className={styles.createBtn} onClick={handleCreate} disabled={!name.trim() || loading}>

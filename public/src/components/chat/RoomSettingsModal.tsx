@@ -133,6 +133,8 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
   const adminUsernames = new Set<string>((fullRoom?.admins || []).map((a: any) => String(a.username).toLowerCase()));
   const inviteLinkValue = fullRoom?.inviteLink || roomId;
   const slowModeSec = Number(fullRoom?.slowModeSec || 0);
+  const hideChannelMembers = roomType === 'channel' && myRole === 'member';
+  const displayedMemberCount = Number(fullRoom?.memberCount ?? members.length);
 
   useEffect(() => {
     if (!isOpen || !isAdmin) return;
@@ -358,7 +360,7 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
               <div className={styles.roomTypeBadge}>
                 <span className={styles.roomBadgeDot} />
                 {typeLabel}
-                <span className={styles.memberCount}>&middot; {members.length} {memberLabel}</span>
+                <span className={styles.memberCount}>&middot; {displayedMemberCount} {memberLabel}</span>
               </div>
 
               {editingDesc ? (
@@ -458,7 +460,7 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
                     <div className={styles.settingInfo}>
                       <span className={styles.settingName}>{t('Медленный режим')}</span>
                     </div>
-                    <select value={slowModeSec} onChange={e => { const v = Number(e.target.value); setFullRoom((prev: any) => prev ? { ...prev, slowModeSec: v } : prev); getSocket().emit('update_room', { roomId, slowModeSec: v }); }} className={styles.linkInput} style={{ maxWidth: 150 }}>
+                    <select value={slowModeSec} onChange={e => { const v = Number(e.target.value); setFullRoom((prev: any) => prev ? { ...prev, slowModeSec: v } : prev); getSocket().emit('update_room', { roomId, slowModeSec: v }); }} className={styles.selectInput}>
                       {[0, 5, 10, 30, 60, 300, 1800, 21600].map(s => (
                         <option key={s} value={s}>{s === 0 ? t('Выключен') : `${s} ${t('сек.')}`}</option>
                       ))}
@@ -473,7 +475,7 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
                         <span className={styles.settingName}>{t('Обсуждение')}</span>
                         <span className={styles.settingHint}>{t('Группа обсуждений')}</span>
                       </div>
-                      <select value={fullRoom?.discussionGroupId || ''} onChange={e => { const v = e.target.value || null; setFullRoom((prev: any) => prev ? { ...prev, discussionGroupId: v } : prev); getSocket().emit('update_room', { roomId, discussionGroupId: v }); }} className={styles.linkInput} style={{ maxWidth: 180 }}>
+                      <select value={fullRoom?.discussionGroupId || ''} onChange={e => { const v = e.target.value || null; setFullRoom((prev: any) => prev ? { ...prev, discussionGroupId: v } : prev); getSocket().emit('update_room', { roomId, discussionGroupId: v }); }} className={styles.selectInput}>
                         <option value="">{t('Не выбрано')}</option>
                         {(fullRoom?.discussionOptions || []).map((g: any) => (
                           <option key={g.roomId} value={g.roomId}>{g.name}</option>
@@ -553,12 +555,14 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
           </div>
 
           <div className={styles.rightPanel}>
+            {!hideChannelMembers && (
+            <>
             <h4 className={styles.sectionTitle}>{memberLabel}</h4>
 
             {canInviteUsers && (
               <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
                 <input className={styles.searchInput} style={{ flex: 1 }} placeholder={t('Юзернейм')} value={addUserText} onChange={e => setAddUserText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') handleAddMember(); }} />
-                <button className={styles.removeBtn} onClick={handleAddMember} title={t('Добавить участника')}>+</button>
+                <button className={styles.addTextBtn} onClick={handleAddMember} title={t('Добавить участника')}>+</button>
               </div>
             )}
 
@@ -611,12 +615,12 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
                         ) : (
                           <>
                             {canAddAdmins && (
-                              <button className={styles.removeBtn} style={{ fontSize: 12 }} onClick={() => handleToggleAdmin(member)} title={adminUsernames.has(member.toLowerCase()) ? t('Снять администратора') : t('Сделать администратором')}>
+                              <button className={styles.actionTextBtn} onClick={() => handleToggleAdmin(member)} title={adminUsernames.has(member.toLowerCase()) ? t('Снять администратора') : t('Сделать администратором')}>
                                 {adminUsernames.has(member.toLowerCase()) ? t('Снять') : t('Админ')}
                               </button>
                             )}
                             {isOwnerRoom && (
-                              <button className={styles.removeBtn} style={{ fontSize: 12 }} onClick={() => setConfirmTransfer(member)} title={t('Передать владение')}>
+                              <button className={styles.actionTextBtn} onClick={() => setConfirmTransfer(member)} title={t('Передать владение')}>
                                 {t('Владелец')}
                               </button>
                             )}
@@ -658,6 +662,8 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
                   ))}
                 </div>
               </>
+            )}
+            </>
             )}
           </div>
         </div>

@@ -12,6 +12,20 @@ const SLOW_MODE_VALUES = [0, 5, 10, 30, 60, 300, 1800, 21600];
 const PUBLIC_LINK_RE = /^[a-z0-9_-]{3,32}$/;
 
 const norm = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
+const parsePrivacy = (raw) => {
+    if (!raw) return {};
+    if (typeof raw === 'object') return raw;
+    try { return JSON.parse(raw); } catch { return {}; }
+};
+const canBeAddedToRoom = (targetPrivacyRaw, target, actor) => {
+    if (!target || !actor || norm(target) === norm(actor)) return true;
+    const p = (global.privacyMap && global.privacyMap.get(norm(target))) || parsePrivacy(targetPrivacyRaw);
+    if (p.group_invites === 'none') return false;
+    if (p.group_invites === 'selected') {
+        return !!((p.exceptions && p.exceptions.group_invites) || []).map(norm).includes(norm(actor));
+    }
+    return true;
+};
 const genInviteLink = () => crypto.randomBytes(18).toString('base64url');
 const err = (socket, key) => socket.emit('error_message', { text: st(key, detectLang(socket)) });
 const notifyRoomMembers = (room, except) => {
@@ -44,11 +58,16 @@ const handleCreateRoom = async (socket, data) => {
         }
         const me = socket.username;
         const members = [me];
+        let skippedByPrivacy = 0;
         if (Array.isArray(initialMembers) && initialMembers.length) {
             const wanted = [...new Set(initialMembers.map(norm).filter(u => /^[a-z0-9_]{3,30}$/.test(u) && u !== norm(me)))].slice(0, 100);
             if (wanted.length) {
-                const found = await User.find({ username: { $in: wanted } }).select('username').lean();
-                found.forEach(u => { if (!members.includes(u.username)) members.push(u.username); });
+                const found = await User.find({ username: { $in: wanted } }).select('username privacy').lean();
+                found.forEach(u => {
+                    if (canBeAddedToRoom(u.privacy, u.username, me)) {
+                        if (!members.includes(u.username)) members.push(u.username);
+                    } else skippedByPrivacy++;
+                });
             }
         }
         const roomId = 'room_' + Date.now() + Math.random().toString(36).substr(2, 5);
@@ -68,6 +87,7 @@ const handleCreateRoom = async (socket, data) => {
         });
         const io = getIO();
         members.forEach(m => io.to(m).emit('update_chat_list'));
+        if (skippedByPrivacy > 0) err(socket, 'Некоторые пользователи запретили добавлять их в группы и каналы');
     } catch (e) { logError('socket/handlers/room', e); }
 };
 
@@ -200,8 +220,9 @@ const handleAddMember = async (socket, data = {}) => {
         if (!targetUser || targetUser === norm(me)) return;
         if (isBanned(room, targetUser)) return err(socket, 'Этот пользователь заблокирован в этой комнате');
         if (room.members.includes(targetUser)) return err(socket, 'Уже участник');
-        const exists = await User.findOne({ username: targetUser }).select('username').lean();
+        const exists = await User.findOne({ username: targetUser }).select('username privacy').lean();
         if (!exists) return err(socket, 'Пользователь не найден');
+        if (!canBeAddedToRoom(exists.privacy, targetUser, me)) return err(socket, 'Этот пользователь запретил добавлять его в группы и каналы');
         await Room.updateOne({ _id: room._id }, { $push: { members: targetUser }, $pull: { joinRequests: targetUser } });
         const io = getIO();
         io.to(targetUser).emit('update_chat_list');

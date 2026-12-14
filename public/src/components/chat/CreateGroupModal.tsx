@@ -19,6 +19,7 @@ export default function CreateGroupModal({ isOpen, onClose, onCreated }: CreateG
   const [roomPrivacy, setRoomPrivacy] = useState<RoomPrivacy>('private');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [membersText, setMembersText] = useState('');
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
@@ -55,6 +56,7 @@ export default function CreateGroupModal({ isOpen, onClose, onCreated }: CreateG
     if (closing) return;
     setName('');
     setDescription('');
+    setMembersText('');
     setAvatarPreview(null);
     setAvatarFile(null);
     setClosing(true);
@@ -92,18 +94,21 @@ export default function CreateGroupModal({ isOpen, onClose, onCreated }: CreateG
         if (upRes.url) avatarUrl = upRes.url;
       }
       const socket = getSocket();
+      const initialMembers = membersText.split(/[\s,]+/).map(s => s.trim().replace(/^@/, '').toLowerCase()).filter(Boolean);
       socket.emit('create_room', {
         name: name.trim(),
         description: description.trim(),
         type: roomType,
         isPublic: roomPrivacy === 'public',
         avatar: avatarUrl,
+        ...(initialMembers.length ? { initialMembers } : {}),
       });
       const onListUpdated = () => {
         socket.off('update_chat_list', onListUpdated);
         clearTimeout(fallback);
         setName('');
         setDescription('');
+        setMembersText('');
         setAvatarPreview(null);
         setAvatarFile(null);
         setLoading(false);
@@ -138,13 +143,17 @@ export default function CreateGroupModal({ isOpen, onClose, onCreated }: CreateG
         </div>
         <input ref={fileInputRef} type="file" hidden accept="image/*" onChange={handleAvatarChange} />
 
-        <input className={styles.input} type="text" maxLength={30}
+        <input className={styles.input} type="text" maxLength={128}
           placeholder={t('Название')} value={name}
           onChange={e => setName(e.target.value)} />
 
         <textarea className={styles.textarea} maxLength={100}
           placeholder={t('Описание')} value={description}
           onChange={e => setDescription(e.target.value)} />
+
+        <input className={styles.input} type="text"
+          placeholder={t('Юзернеймы через запятую')} value={membersText}
+          onChange={e => setMembersText(e.target.value)} />
 
         <div className={styles.toggleGroup}>
           <button className={`${styles.toggleBtn} ${roomType === 'group' ? styles.toggleActive : ''}`}

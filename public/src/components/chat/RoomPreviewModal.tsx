@@ -20,15 +20,18 @@ interface RoomPreviewData {
   publicLink?: string;
   joinRequests?: string[];
   error?: string;
+  isMember?: boolean;
+  canJoinByInvite?: boolean;
 }
 
 interface Props {
   roomId: string;
+  joinToken?: string;
   onClose: () => void;
   onJoined: (roomId: string) => void;
 }
 
-export default function RoomPreviewModal({ roomId, onClose, onJoined }: Props) {
+export default function RoomPreviewModal({ roomId, joinToken, onClose, onJoined }: Props) {
   const { t } = useI18n();
   const { me } = useAuthContext();
   const { showToast } = useUI();
@@ -46,7 +49,7 @@ export default function RoomPreviewModal({ roomId, onClose, onJoined }: Props) {
         if ((res as unknown as { status?: number }).status === 403 || res.error) {
           setIsPrivate(true);
           setData(null);
-        } else if (me && res.members?.includes(me.toLowerCase())) {
+        } else if (res.isMember || (me && res.members?.includes(me.toLowerCase()))) {
           onJoined(roomId);
         } else {
           setData(res);
@@ -61,10 +64,12 @@ export default function RoomPreviewModal({ roomId, onClose, onJoined }: Props) {
     setBusy(true);
     const socket = getSocket();
     const isPublic = data?.isPublic !== false;
-    socket.emit(isPublic ? 'join_public_room' : 'request_join_room', roomId);
-    showToast(isPublic ? t('Вы присоединились к комнате') : t('Заявка отправлена'));
+    const byInvite = !!data?.canJoinByInvite;
+    if (byInvite) socket.emit('join_by_invite', joinToken || roomId);
+    else socket.emit(isPublic ? 'join_public_room' : 'request_join_room', roomId);
+    showToast(byInvite || isPublic ? t('Вы присоединились к комнате') : t('Заявка отправлена'));
     setBusy(false);
-    if (isPublic) {
+    if (byInvite || isPublic) {
       onJoined(roomId);
     } else {
       onClose();
@@ -126,7 +131,7 @@ export default function RoomPreviewModal({ roomId, onClose, onJoined }: Props) {
                 <button className={styles.join} disabled>{t('Заявка отправлена')}</button>
               ) : (
                 <button className={styles.join} onClick={handleJoin} disabled={busy}>
-                  {isPublic ? t('Присоединиться') : t('Подать заявку')}
+                  {isPublic || data?.canJoinByInvite ? t('Присоединиться') : t('Подать заявку')}
                 </button>
               )}
             </div>

@@ -4,6 +4,7 @@ const Message = require('../../models/Message');
 const Dialog = require('../../models/Dialog');
 const User = require('../../models/User');
 const Room = require('../../models/Room');
+const { hasRight } = require('../../utils/roomRights');
 const { getDialogId, updateDialogLastMessage } = require('../../utils/dialog');
 const { clarify, obscure } = require('../../utils/crypto');
 const { extractCloudinaryId } = require('../../utils/file');
@@ -18,6 +19,10 @@ const handleDeleteMsg = async (socket, id) => {
 
         if (!msg) return;
         let canDelete = msg.sender === socket.username;
+        if (!canDelete && msg.receiver && msg.receiver.startsWith('room_')) {
+            const room = await Room.findOne({ roomId: msg.receiver }).select('members owner admins').lean();
+            if (room && room.members.includes(socket.username) && hasRight(room, socket.username, 'canDelete')) canDelete = true;
+        }
         if (!canDelete) {
             const text = clarify(msg.text || '');
             const isService = msg.isService === true || /\S+\s+(закрепил|открепил|переслал|включил\(а\)|выключил\(а\)|сделал\(а\)|открыл\(а\)|скрыл\(а\)|установил\(а\)|отключил\(а\))/.test(text);
@@ -76,7 +81,13 @@ const handleEditMsg = async (socket, data) => {
         if (!id) return;
         const query = mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { tempId: id, sender: socket.username };
         const msg = await Message.findOne(query).lean();
-        if (!msg || msg.sender !== socket.username) return;
+        if (!msg) return;
+        let canEdit = msg.sender === socket.username;
+        if (!canEdit && msg.receiver && msg.receiver.startsWith('room_')) {
+            const room = await Room.findOne({ roomId: msg.receiver }).lean();
+            canEdit = !!room && room.type === 'channel' && hasRight(room, socket.username, 'canEdit');
+        }
+        if (!canEdit) return;
 
         const isEncrypted = msg.is_encrypted === true;
         const rawText = typeof data.newText === 'string' ? data.newText : '';
@@ -105,7 +116,7 @@ const handleEditMsg = async (socket, data) => {
             patch.text = obscure(newText);
         }
 
-        const res = await Message.updateOne({ _id: msg._id, sender: socket.username }, { $set: patch });
+        const res = await Message.updateOne({ _id: msg._id }, { $set: patch });
         if (!res || !res.matchedCount) return;
 
         if (!msg.receiver.startsWith('room_')) {

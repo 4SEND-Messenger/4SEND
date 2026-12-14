@@ -2,6 +2,7 @@ const { logError } = require('../../utils/logError');
 const mongoose = require('mongoose');
 const Message = require('../../models/Message');
 const Room = require('../../models/Room');
+const { hasRight } = require('../../utils/roomRights');
 const Pin = require('../../models/Pin');
 const { obscure } = require('../../utils/crypto');
 const { st, detectLang } = require('../../constants/translations');
@@ -26,9 +27,9 @@ const handlePinRequest = async (socket, data = {}) => {
         if (r.startsWith('room_')) {
             room = await Room.findOne({ roomId: r }).lean();
             if (!room || !room.members.includes(pinnerId)) return;
-            if (room.type === 'channel' && room.owner !== pinnerId) return;
         }
         const pinType = normalizePinType(type);
+        if (room && pinType === 'both' && !hasRight(room, pinnerId, 'canPin')) return;
         const hiddenPreview = obscure(textPreview);
         await Pin.updateOne(
             { message_id: realMsgId, chat_id: r, pinner_id: pinnerId },
@@ -68,7 +69,6 @@ const handleUnpinRequest = async (socket, data = {}) => {
         if (r.startsWith('room_')) {
             room = await Room.findOne({ roomId: r }).lean();
             if (!room || !room.members.includes(pinnerId)) return;
-            if (room.type === 'channel' && room.owner !== pinnerId) return;
         }
 
         const docs = await Pin.find({
@@ -76,6 +76,10 @@ const handleUnpinRequest = async (socket, data = {}) => {
             $or: [{ chat_id: r }, { chat_id: pinnerId }],
             $and: [{ $or: [{ pinner_id: pinnerId }, { pin_type: { $in: ['both', 'self'] } }] }]
         }).lean();
+        if (room) {
+            const shared = docs.find(d => d.pin_type === 'both' && d.pinner_id !== pinnerId);
+            if (shared && !hasRight(room, pinnerId, 'canPin')) return;
+        }
         if (docs.length) {
             await Pin.deleteMany({ _id: { $in: docs.map(d => d._id) } });
         }

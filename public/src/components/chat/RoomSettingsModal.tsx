@@ -45,6 +45,10 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
   const [descText, setDescText] = useState(roomDescription || '');
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [avatar, setAvatar] = useState(roomAvatar || '');
+  const [fullRoom, setFullRoom] = useState<any>(null);
+  const [addUserText, setAddUserText] = useState('');
+  const [confirmBan, setConfirmBan] = useState<string | null>(null);
+  const [confirmTransfer, setConfirmTransfer] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const closingRef = useRef(false);
   const onCloseRef = useRef(onClose);
@@ -105,6 +109,32 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
   }, [isOpen, initialPublic, initialLink, roomDescription]);
 
   useEffect(() => {
+    if (!isOpen) return;
+    api.get<any>(`/api/room/${encodeURIComponent(roomId)}`)
+      .then(res => {
+        if (!res) return;
+        setFullRoom(res);
+        if (Array.isArray(res.joinRequests)) setPendingRequests(res.joinRequests);
+        if (typeof res.isPublic === 'boolean') setRoomPublic(res.isPublic);
+        if (typeof res.publicLink === 'string') setPublicLink(res.publicLink);
+        if (typeof res.description === 'string') setDescText(res.description);
+        if (typeof res.avatar === 'string') setAvatar(res.avatar);
+      })
+      .catch(() => {});
+  }, [isOpen, roomId]);
+
+  const myRole = fullRoom?.myRole || null;
+  const myRights = fullRoom?.myRights || null;
+  const isOwnerRoom = myRole === 'owner' || isAdmin;
+  const canChangeInfo = isOwnerRoom || !!myRights?.canChangeInfo;
+  const canInviteUsers = isOwnerRoom || !!myRights?.canInvite;
+  const canBlockUsers = isOwnerRoom || !!myRights?.canBlock;
+  const canAddAdmins = isOwnerRoom || !!myRights?.canAddAdmins;
+  const adminUsernames = new Set<string>((fullRoom?.admins || []).map((a: any) => String(a.username).toLowerCase()));
+  const inviteLinkValue = fullRoom?.inviteLink || roomId;
+  const slowModeSec = Number(fullRoom?.slowModeSec || 0);
+
+  useEffect(() => {
     if (!isOpen || !isAdmin) return;
     const socket = getSocket();
     const onRequestHandled = (data: { roomId: string; user: string }) => {
@@ -117,7 +147,7 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
   }, [isOpen, isAdmin, roomId]);
 
   const handleTogglePublic = useCallback(() => {
-    if (!isAdmin) return;
+    if (!canChangeInfo) return;
     if (roomPublic) {
       setShowTypeConfirm('private');
       setConfirmEntered(false);
@@ -133,10 +163,10 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
       setConfirmEntered(false);
       requestAnimationFrame(() => requestAnimationFrame(() => setConfirmEntered(true)));
     }
-  }, [isAdmin, roomPublic, publicLink, roomName, roomId]);
+  }, [canChangeInfo, roomPublic, publicLink, roomName, roomId]);
 
   const confirmTypeChange = useCallback(() => {
-    if (!showTypeConfirm || !isAdmin) return;
+    if (!showTypeConfirm || !canChangeInfo) return;
     const newVal = showTypeConfirm === 'public';
     setRoomPublic(newVal);
     setConfirmEntered(false);
@@ -147,7 +177,7 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
       isPublic: newVal,
       publicLink: newVal ? publicLink : null
     });
-  }, [showTypeConfirm, isAdmin, roomId, publicLink]);
+  }, [showTypeConfirm, canChangeInfo, roomId, publicLink]);
 
   const cancelTypeChange = useCallback(() => {
     setConfirmEntered(false);
@@ -155,7 +185,7 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
   }, []);
 
   const handleSaveLink = useCallback(() => {
-    if (!isAdmin || !roomPublic) return;
+    if (!canChangeInfo || !roomPublic) return;
     const cleaned = publicLink.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
     if (cleaned.length < 3 || cleaned.length > 30) {
       setLinkError(t('От 3 до 30 символов: латиница, цифры, дефис'));
@@ -165,29 +195,57 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
     setPublicLink(cleaned);
     const socket = getSocket();
     socket.emit('update_room', { roomId, publicLink: cleaned, isPublic: true });
-  }, [isAdmin, roomPublic, publicLink, roomId, t]);
+  }, [canChangeInfo, roomPublic, publicLink, roomId, t]);
 
   const handleCopy = useCallback(() => {
-    const link = `${window.location.origin}/?join=${publicLink || roomId}`;
+    const link = `${window.location.origin}/?join=${roomPublic ? (publicLink || roomId) : inviteLinkValue}`;
     navigator.clipboard.writeText(link).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }).catch(() => {});
-  }, [publicLink, roomId]);
+  }, [publicLink, roomId, roomPublic, inviteLinkValue]);
 
   const handleApprove = useCallback((user: string) => {
-    if (!isAdmin) return;
+    if (!canInviteUsers) return;
     const socket = getSocket();
     socket.emit('handle_join_request', { roomId, user, approve: true });
     setPendingRequests(prev => prev.filter(u => u !== user));
-  }, [isAdmin, roomId]);
+  }, [canInviteUsers, roomId]);
 
   const handleDeny = useCallback((user: string) => {
-    if (!isAdmin) return;
+    if (!canInviteUsers) return;
     const socket = getSocket();
     socket.emit('handle_join_request', { roomId, user, approve: false });
     setPendingRequests(prev => prev.filter(u => u !== user));
-  }, [isAdmin, roomId]);
+  }, [canInviteUsers, roomId]);
+
+  const handleAddMember = useCallback(() => {
+    const user = addUserText.trim().replace(/^@/, '').toLowerCase();
+    if (!user) return;
+    getSocket().emit('add_member', { roomId, user });
+    setAddUserText('');
+  }, [addUserText, roomId]);
+
+  const confirmBanMember = useCallback(() => {
+    if (!confirmBan) return;
+    getSocket().emit('ban_member', { roomId, user: confirmBan, seconds: 0 });
+    setConfirmBan(null);
+  }, [confirmBan, roomId]);
+
+  const confirmTransferOwnership = useCallback(() => {
+    if (!confirmTransfer) return;
+    getSocket().emit('transfer_ownership', { roomId, user: confirmTransfer });
+    setConfirmTransfer(null);
+  }, [confirmTransfer, roomId]);
+
+  const handleToggleAdmin = useCallback((member: string) => {
+    const isAdminUser = adminUsernames.has(member.toLowerCase());
+    getSocket().emit('set_admin', {
+      roomId,
+      user: member,
+      rights: isAdminUser ? null : { canPost: true, canEdit: true, canDelete: true, canPin: true, canInvite: true, canBlock: true, canChangeInfo: true, canAddAdmins: false },
+    });
+  }, [roomId, adminUsernames]);
 
   const handleAvatarChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -218,7 +276,7 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
   }, [confirmRemove, roomId]);
 
   const handleSaveAll = useCallback(() => {
-    if (!isAdmin) return;
+    if (!canChangeInfo) return;
     let socket = getSocket();
     const trimmed = descText.trim();
     setEditingDesc(false);
@@ -229,14 +287,15 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
         socket.emit('update_room', { roomId, publicLink: cleaned, isPublic: true });
       }
     }
-  }, [isAdmin, descText, roomId, roomPublic, publicLink]);
+  }, [canChangeInfo, descText, roomId, roomPublic, publicLink]);
 
   useEffect(() => {
     if (!isOpen) return;
     const socket = getSocket();
     const onRoomUpdated = async () => {
       try {
-        const data = await api.get<{ isPublic?: boolean; publicLink?: string; description?: string; avatar?: string }>(`/api/room/${encodeURIComponent(roomId)}`);
+        const data = await api.get<any>(`/api/room/${encodeURIComponent(roomId)}`);
+        setFullRoom(data);
         if (typeof data.isPublic === 'boolean') setRoomPublic(data.isPublic);
         if (typeof data.publicLink === 'string') setPublicLink(data.publicLink);
         if (typeof data.description === 'string') setDescText(data.description);
@@ -244,7 +303,9 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
       } catch {}
     };
     socket.on('room_updated', onRoomUpdated);
-    return () => { socket.off('room_updated', onRoomUpdated); };
+    socket.on('invite_link_updated', onRoomUpdated);
+    socket.on('join_requested', onRoomUpdated);
+    return () => { socket.off('room_updated', onRoomUpdated); socket.off('invite_link_updated', onRoomUpdated); socket.off('join_requested', onRoomUpdated); };
   }, [isOpen, roomId]);
 
   if (!visible) return null;
@@ -284,7 +345,7 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
                     {(roomName || '?').charAt(0).toUpperCase()}
                   </div>
                 )}
-                {isAdmin && (
+                {canChangeInfo && (
                   <>
                     <button className={styles.avatarEditBtn} onClick={() => fileInputRef.current?.click()}>
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
@@ -316,13 +377,13 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
                   <div className={styles.descHint}>{t('Enter — сохранить, Esc — отмена')}</div>
                 </div>
               ) : (
-                <p className={styles.roomDescription} onClick={() => isAdmin && setEditingDesc(true)} role={isAdmin ? 'button' : undefined}>
+                <p className={styles.roomDescription} onClick={() => canChangeInfo && setEditingDesc(true)} role={canChangeInfo ? 'button' : undefined}>
                   {descText || (isAdmin ? t('Нажмите, чтобы добавить описание') : '')}
                 </p>
               )}
             </div>
 
-            {isAdmin && (
+            {canChangeInfo && (
               <>
               <div className={styles.settingsSection}>
                 <h4 className={styles.sectionTitle}>{t('Настройки')}</h4>
@@ -392,6 +453,36 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
                   </div>
                 )}
 
+                <div className={styles.settingCard}>
+                  <div className={styles.settingRow}>
+                    <div className={styles.settingInfo}>
+                      <span className={styles.settingName}>{t('Медленный режим')}</span>
+                    </div>
+                    <select value={slowModeSec} onChange={e => { const v = Number(e.target.value); setFullRoom((prev: any) => prev ? { ...prev, slowModeSec: v } : prev); getSocket().emit('update_room', { roomId, slowModeSec: v }); }} className={styles.linkInput} style={{ maxWidth: 150 }}>
+                      {[0, 5, 10, 30, 60, 300, 1800, 21600].map(s => (
+                        <option key={s} value={s}>{s === 0 ? t('Выключен') : `${s} ${t('сек.')}`}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {roomType === 'channel' && (
+                  <div className={styles.settingCard}>
+                    <div className={styles.settingRow}>
+                      <div className={styles.settingInfo}>
+                        <span className={styles.settingName}>{t('Обсуждение')}</span>
+                        <span className={styles.settingHint}>{t('Группа обсуждений')}</span>
+                      </div>
+                      <select value={fullRoom?.discussionGroupId || ''} onChange={e => { const v = e.target.value || null; setFullRoom((prev: any) => prev ? { ...prev, discussionGroupId: v } : prev); getSocket().emit('update_room', { roomId, discussionGroupId: v }); }} className={styles.linkInput} style={{ maxWidth: 180 }}>
+                        <option value="">{t('Не выбрано')}</option>
+                        {(fullRoom?.discussionOptions || []).map((g: any) => (
+                          <option key={g.roomId} value={g.roomId}>{g.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+
                 {!roomPublic && (
                 <div className={styles.settingCard}>
                   <div className={styles.settingRow}>
@@ -406,9 +497,12 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
                       )}
                     </button>
+                    <button className={styles.iconBtn} onClick={() => getSocket().emit('regenerate_invite_link', { roomId })} title={t('Обновить ссылку')}>
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                    </button>
                   </div>
                   <div className={styles.inviteLink}>
-                    <span>{window.location.origin}/?join={roomId}</span>
+                    <span>{window.location.origin}/?join={inviteLinkValue}</span>
                   </div>
                 </div>
                 )}
@@ -461,6 +555,13 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
           <div className={styles.rightPanel}>
             <h4 className={styles.sectionTitle}>{memberLabel}</h4>
 
+            {canInviteUsers && (
+              <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                <input className={styles.searchInput} style={{ flex: 1 }} placeholder={t('Юзернейм')} value={addUserText} onChange={e => setAddUserText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') handleAddMember(); }} />
+                <button className={styles.removeBtn} onClick={handleAddMember} title={t('Добавить участника')}>+</button>
+              </div>
+            )}
+
             <input
               className={styles.searchInput}
               placeholder={t('Поиск...')}
@@ -485,8 +586,9 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
                     <span className={styles.memberName}>
                       {mDisplay}
                       {isMe && <span className={styles.youLabel}>{t('(это вы)')}</span>}
+                      {!isMe && adminUsernames.has(member.toLowerCase()) && <span className={styles.youLabel}>{t('администратор')}</span>}
                     </span>
-                    {isAdmin && !isMe && (
+                    {!isMe && member.toLowerCase() !== (fullRoom?.owner || '').toLowerCase() && (canAddAdmins || canBlockUsers || isOwnerRoom) && (
                       <div className={styles.memberActions}>
                         {confirmRemove === member ? (
                           <div className={styles.confirmGroup}>
@@ -494,12 +596,43 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
                             <button className={styles.confirmYes} onClick={confirmRemoveMember}>{t('Да')}</button>
                             <button className={styles.confirmNo} onClick={() => setConfirmRemove(null)}>{t('Нет')}</button>
                           </div>
+                        ) : confirmBan === member ? (
+                          <div className={styles.confirmGroup}>
+                            <span>{t('Заблокировать?')}</span>
+                            <button className={styles.confirmYes} onClick={confirmBanMember}>{t('Да')}</button>
+                            <button className={styles.confirmNo} onClick={() => setConfirmBan(null)}>{t('Нет')}</button>
+                          </div>
+                        ) : confirmTransfer === member ? (
+                          <div className={styles.confirmGroup}>
+                            <span>{t('Передать владение?')}</span>
+                            <button className={styles.confirmYes} onClick={confirmTransferOwnership}>{t('Да')}</button>
+                            <button className={styles.confirmNo} onClick={() => setConfirmTransfer(null)}>{t('Нет')}</button>
+                          </div>
                         ) : (
-                          <button className={styles.removeBtn} onClick={() => handleRemove(member)} title={t('Удалить')}>
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                              <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
-                            </svg>
-                          </button>
+                          <>
+                            {canAddAdmins && (
+                              <button className={styles.removeBtn} style={{ fontSize: 12 }} onClick={() => handleToggleAdmin(member)} title={adminUsernames.has(member.toLowerCase()) ? t('Снять администратора') : t('Сделать администратором')}>
+                                {adminUsernames.has(member.toLowerCase()) ? t('Снять') : t('Админ')}
+                              </button>
+                            )}
+                            {isOwnerRoom && (
+                              <button className={styles.removeBtn} style={{ fontSize: 12 }} onClick={() => setConfirmTransfer(member)} title={t('Передать владение')}>
+                                {t('Владелец')}
+                              </button>
+                            )}
+                            {canBlockUsers && !(adminUsernames.has(member.toLowerCase()) && !isOwnerRoom) && (
+                              <button className={styles.removeBtn} onClick={() => setConfirmBan(member)} title={t('Заблокировать участника')}>
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9C4.63 15.55 4 12 4 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1C19.37 8.45 20 10.15 20 12c0 4.42-3.58 8-8 8z" /></svg>
+                              </button>
+                            )}
+                            {(isOwnerRoom || (canBlockUsers && !adminUsernames.has(member.toLowerCase()))) && (
+                              <button className={styles.removeBtn} onClick={() => handleRemove(member)} title={t('Удалить')}>
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                                  <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
+                                </svg>
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     )}
@@ -507,6 +640,25 @@ export default function RoomSettingsModal({ isOpen, onClose, roomId, roomName, r
                 );
               })}
             </div>
+
+            {!!fullRoom?.banned?.length && canBlockUsers && (
+              <>
+                <h4 className={styles.sectionTitle}>{t('Заблокированные')}</h4>
+                <div className={styles.memberList}>
+                  {fullRoom.banned.map((b: any) => (
+                    <div key={b.username} className={styles.memberItem}>
+                      <div className={styles.memberAvatar}>{b.username.charAt(0).toUpperCase()}</div>
+                      <span className={styles.memberName}>@{b.username}</span>
+                      <div className={styles.memberActions}>
+                        <button className={styles.removeBtn} onClick={() => { getSocket().emit('unban_member', { roomId, user: b.username }); setFullRoom((prev: any) => prev ? { ...prev, banned: (prev.banned || []).filter((x: any) => x.username !== b.username) } : prev); }} title={t('Разблокировать')}>
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>

@@ -6,6 +6,7 @@ const User = require('../models/User');
 const Message = require('../models/Message');
 const Dialog = require('../models/Dialog');
 const Room = require('../models/Room');
+const { getRole, getRights } = require('../utils/roomRights');
 const { getDialogId } = require('../utils/dialog');
 const { clarify } = require('../utils/crypto');
 const { escapeRegex } = require('../utils/escapeRegex');
@@ -319,6 +320,8 @@ router.get('/chats-extended/:username', authenticateToken, async (req, res) => {
                     isVerified: 1,
                     type: 1,
                     owner: 1,
+                    admins: 1,
+                    discussionGroupId: 1,
                     timestamp: 1,
                     copyRestriction: 1,
                     forwardRestriction: 1,
@@ -443,6 +446,8 @@ router.get('/chats-extended/:username', authenticateToken, async (req, res) => {
         }
 
         const roomResults = roomsRaw.map(r => {
+            const myRole = getRole(r, username);
+            const myRights = getRights(r, username);
             const contactActions = r.actions || [];
             let previewText = r.type === 'channel' ? st('Канал', lang) : st('Группа', lang);
             let lastSender = null;
@@ -496,6 +501,9 @@ router.get('/chats-extended/:username', authenticateToken, async (req, res) => {
                 isRoom: true,
                 roomType: r.type,
                 roomOwner: r.owner,
+                roomRole: myRole,
+                canPostRoom: r.type === 'channel' ? !!myRights?.canPost : true,
+                discussionGroupId: r.discussionGroupId || null,
                 lastIsAudio,
                 lastIsMusic,
                 lastIsVideoNote,

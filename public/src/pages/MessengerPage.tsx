@@ -215,6 +215,10 @@ export default function MessengerPage() {
   const [chatAvatar, setChatAvatar] = useState('');
   const [chatVerified, setChatVerified] = useState(false);
   const [isChatBlocked, setIsChatBlocked] = useState(false);
+  const [roomCanPost, setRoomCanPost] = useState(true);
+  const [roomDiscussionGroupId, setRoomDiscussionGroupId] = useState<string | null>(null);
+  const [previewJoinToken, setPreviewJoinToken] = useState<string | null>(null);
+  const canPostRoom = !target || !target.startsWith('room_') || roomCanPost;
   const [copyRestricted, setCopyRestricted] = useState(false);
   const [forwardRestricted, setForwardRestricted] = useState(false);
   const [screenshotFlash, setScreenshotFlash] = useState(false);
@@ -1329,13 +1333,13 @@ export default function MessengerPage() {
           setChatName(c?.displayName || real);
           setChatAvatar(c?.avatar || '');
           setChatVerified(false);
-          setIsChatBlocked(false);
+          setIsChatBlocked(false); setRoomCanPost(true); setRoomDiscussionGroupId(null);
           setChatStatus(t('секретный чат'));
           setChatStatusColor('#4caf50');
           return;
         }
         if (newTarget.startsWith('room_') || newTarget.includes('_group') || newTarget.includes('_channel')) {
-          const roomData = await api.get<{ name?: string; avatar?: string; type?: string; members?: string[]; memberDetails?: { username: string; displayName?: string; avatar?: string; isVerified?: boolean }[]; isVerified?: boolean; owner?: string; isPublic?: boolean; publicLink?: string; description?: string; forwardRestriction?: boolean }>(`/api/room/${encodeURIComponent(newTarget)}`);
+          const roomData = await api.get<{ name?: string; avatar?: string; type?: string; members?: string[]; memberDetails?: { username: string; displayName?: string; avatar?: string; isVerified?: boolean }[]; isVerified?: boolean; owner?: string; isPublic?: boolean; publicLink?: string; description?: string; forwardRestriction?: boolean; myRights?: { canPost?: boolean } | null; discussionGroupId?: string | null }>(`/api/room/${encodeURIComponent(newTarget)}`);
           if (prevTargetRef.current !== newTarget) return;
           if (roomData.name) setChatName(roomData.name);
           if (roomData.avatar) setChatAvatar(roomData.avatar);
@@ -1347,6 +1351,8 @@ export default function MessengerPage() {
           setRoomPublicLink(roomData.publicLink || '');
           setRoomDescription(roomData.description || '');
           setForwardRestricted(!!roomData.forwardRestriction);
+          setRoomCanPost(roomData.type === 'channel' ? !!roomData.myRights?.canPost : true);
+          setRoomDiscussionGroupId(roomData.discussionGroupId || null);
           const mCount = roomData.members?.length || 1;
           setChatStatus(roomData.type === 'channel' ? `${mCount} ${t('подписчиков')}` : `${mCount} ${t('участников')}`);
           setChatStatusColor('#888');
@@ -1355,7 +1361,7 @@ export default function MessengerPage() {
             setChatName(t('Избранное'));
             setChatAvatar('');
             setChatVerified(false);
-            setIsChatBlocked(false);
+            setIsChatBlocked(false); setRoomCanPost(true); setRoomDiscussionGroupId(null);
             setChatStatus(t('сохранённые сообщения'));
             setChatStatusColor('#888');
             setForwardRestricted(false);
@@ -1368,7 +1374,7 @@ export default function MessengerPage() {
               setChatName(newTarget === '4send_system' ? t('Системные уведомления') : t('Поддержка 4SEND'));
               setChatAvatar('/ico.png');
               setChatVerified(true);
-              setIsChatBlocked(false);
+              setIsChatBlocked(false); setRoomCanPost(true); setRoomDiscussionGroupId(null);
               setChatStatus(t('системный бот'));
               setChatStatusColor('#888');
             } else {
@@ -2301,8 +2307,10 @@ export default function MessengerPage() {
     const params = new URLSearchParams(window.location.search);
     const joinParam = params.get('join');
     if (joinParam) {
-      const roomId = joinParam.startsWith('room_') ? joinParam : `room_${joinParam}`;
-      setPreviewRoomId(roomId);
+      setPreviewJoinToken(joinParam);
+      api.get<{ roomId: string }>(`/api/room/${encodeURIComponent(joinParam)}`)
+        .then(res => { if (res?.roomId) setPreviewRoomId(res.roomId); else setPreviewRoomId(joinParam); })
+        .catch(() => setPreviewRoomId(joinParam));
     }
   }, [me, loadChats, isUnlocked, loadAuth]);
 
@@ -2961,6 +2969,24 @@ export default function MessengerPage() {
                   <textarea
                     className={styles.messageTextarea}
                     placeholder={t('Отправка сообщений ограничена')}
+                    rows={1}
+                    disabled
+                  />
+                </div>
+              </div>
+              <div className={styles.actionBtn} style={{ opacity: 0.5, pointerEvents: 'none' }}>
+                <button className={`${styles.micSendBtn} ${styles.micMode}`}>
+                  <div className={styles.micIcon}><Mic /></div>
+                </button>
+              </div>
+            </div>
+          ) : !canPostRoom ? (
+            <div className={styles.bottomBar} onClick={roomDiscussionGroupId ? () => handleSelectChat(roomDiscussionGroupId) : undefined} style={roomDiscussionGroupId ? { cursor: 'pointer' } : undefined}>
+              <div className={styles.inputArea} style={{ opacity: 0.5 }}>
+                <div className={styles.textareaWrapper}>
+                  <textarea
+                    className={styles.messageTextarea}
+                    placeholder={roomDiscussionGroupId ? t('Оставить комментарий') : t('Только администраторы могут публиковать')}
                     rows={1}
                     disabled
                   />
@@ -3830,6 +3856,7 @@ export default function MessengerPage() {
       {previewRoomId && (
         <RoomPreviewModal
           roomId={previewRoomId}
+          joinToken={previewJoinToken || undefined}
           onClose={() => setPreviewRoomId(null)}
           onJoined={(id) => { setPreviewRoomId(null); handleSelectChat(id); }}
         />

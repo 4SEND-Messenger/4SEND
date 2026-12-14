@@ -3,6 +3,7 @@ const User = require('../../models/User');
 const Message = require('../../models/Message');
 const Dialog = require('../../models/Dialog');
 const Room = require('../../models/Room');
+const { getRole, getRights } = require('../../utils/roomRights');
 const { getDialogId, updateDialogLastMessage } = require('../../utils/dialog');
 const { obscure } = require('../../utils/crypto');
 const { st, detectLang } = require('../../constants/translations');
@@ -111,7 +112,14 @@ const handleChatMessage = async (socket, data) => {
         if (r.startsWith('room_')) {
             const room = await Room.findOne({ roomId: r }).lean();
             if (!room || !room.members.includes(s)) return socket.emit('error_message', { text: st('Комната недоступна.', detectLang(socket)), tempId: data.tempId || null });
-            if (room.type === 'channel' && room.owner !== s) return socket.emit('error_message', { text: st("Только создатель может писать в канал.", detectLang(socket)) });
+            const roomRole = getRole(room, s);
+            const roomRights = getRights(room, s);
+            if (room.type === 'channel' && !roomRights?.canPost) return socket.emit('error_message', { text: st('Только администраторы могут публиковать сообщения', detectLang(socket)), tempId: data.tempId || null });
+            if (room.type === 'group' && room.slowModeSec > 0 && roomRole === 'member') {
+                const lastTs = room.slowModeLast && room.slowModeLast[s] ? new Date(room.slowModeLast[s]).getTime() : 0;
+                const remain = Math.ceil((lastTs + room.slowModeSec * 1000 - Date.now()) / 1000);
+                if (remain > 0) return socket.emit('error_message', { text: st('Подождите {n} сек.', detectLang(socket)).replace('{n}', String(remain)), tempId: data.tempId || null });
+            }
 
             const newMsgDoc = await Message.create({
                 sender: s, receiver: r, text: hiddenText, fileUrl: safeFileUrl,
@@ -131,6 +139,9 @@ const handleChatMessage = async (socket, data) => {
             });
 
             await Room.updateOne({ roomId: r }, { $set: { timestamp: newMsgDoc.timestamp } });
+            if (room.type === 'group' && room.slowModeSec > 0 && roomRole === 'member') {
+                await Room.updateOne({ roomId: r }, { $set: { [`slowModeLast.${s}`]: new Date() } });
+            }
 
             const senderUser = await User.findOne({ username: s }).lean();
             const finalData = {

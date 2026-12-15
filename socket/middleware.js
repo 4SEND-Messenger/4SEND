@@ -10,7 +10,6 @@ const { isBlockedBetween } = require('../utils/blockGuard');
 // События, которые адресованы одному человеку. Для них проверяем блокировку:
 // раньше заблокированный мог звонить, слать файлы и начинать e2ee.
 const DIRECT_TARGET_FIELD = {
-    call_request: 'target',
     file_offer: 'target',
     file_answer: 'target',
     file_ice_candidate: 'target',

@@ -15,7 +15,7 @@ const { handleDeleteMsg, handleEditMsg } = require('./handlers/edit');
 const { handleSearchUser } = require('./handlers/search');
 const { handleTyping } = require('./handlers/typing');
 const { handleCreateRoom, handleUpdateRoom, handleJoinPublicRoom, handleJoinByInvite, handleRequestJoinRoom, handleJoinRequest, handleLeaveRoom, handleRemoveMember, handleAddMember, handleSetAdmin, handleBanMember, handleUnbanMember, handleTransferOwnership, handleRegenerateInvite } = require('./handlers/room');
-const { handleCallRequest, handleCallResponse, handleWebrtcSignal, handleCallEnd, cleanupCallForUser } = require('./handlers/call');
+const { handleCallRequest, handleCallResponse, handleWebrtcSignal, handleCallEnd, cleanupCallForUser, resumeCallForUser } = require('./handlers/call');
 const { handleFileOffer, handleFileAnswer, handleFileIceCandidate, handleFileCancel, handleFileComplete } = require('./handlers/fileTransfer');
 const { handleE2EEInit, handleE2EEAccept } = require('./handlers/e2ee');
 const User = require('../models/User');
@@ -58,6 +58,7 @@ const initSocket = (server) => {
     io.use(socketPrivacyMiddleware);
 
     io.on('connection', (socket) => {
+        if (socket.username) resumeCallForUser(socket.username);
         socket.use(createSocketRateLimiter(socket, sanitizeMongo));
 
         socket.use((packet, nextEvent) => {
@@ -119,20 +120,11 @@ const initSocket = (server) => {
         socket.on('disconnect', () => {
             const username = socket.username ? socket.username.toLowerCase() : null;
             try {
-                
-                
-                if (username && !Array.from(io.sockets.sockets.values()).some(s => s !== socket && s.username === username)) {
+                const stillOnline = username && Array.from(io.sockets.sockets.values())
+                    .some(s => s !== socket && s.username === username);
+                if (username && !stillOnline) {
                     cleanupSocketRateLimit(username);
-                }
-                if (username) {
                     cleanupCallForUser(username);
-                    const { callTimeouts } = require('./handlers/call');
-                    for (const [key, val] of callTimeouts) {
-                        if (key.startsWith(username + '_') || key.endsWith('_' + username)) {
-                            clearTimeout(val);
-                            callTimeouts.delete(key);
-                        }
-                    }
                 }
                 handleDisconnect(socket);
             } catch (err) {

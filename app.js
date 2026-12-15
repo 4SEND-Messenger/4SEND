@@ -84,6 +84,7 @@ app.use('/', require('./routes/ai'));
 app.use('/', require('./routes/firebase'));
 app.use('/', require('./routes/keys'));
 app.use('/', require('./routes/reports'));
+app.use('/', require('./routes/call'));
 
 const API_PREFIXES = ['/auth', '/api', '/upload', '/history', '/chats-extended', '/socket.io', '/languages', '/fonts', '/oauth'];
 

@@ -314,6 +314,9 @@ export async function getSession(contactUsername: string): Promise<SessionState 
       messageCount: data.messageCount,
       createdAt: data.createdAt,
       lastActive: data.lastActive,
+      pendingHandshake: !!data.pendingHandshake,
+      outbound: !!data.outbound,
+      usedKeyId: typeof data.usedKeyId === 'number' ? data.usedKeyId : undefined,
     };
   } catch { return null; }
 }
@@ -335,6 +338,9 @@ export async function saveSession(session: SessionState): Promise<void> {
     messageCount: session.messageCount,
     createdAt: session.createdAt,
     lastActive: session.lastActive,
+    pendingHandshake: !!session.pendingHandshake,
+    outbound: !!session.outbound,
+    usedKeyId: session.usedKeyId,
   };
   await encStorePut(store, record, 'contactUsername', 'sessions');
   await waitForTx(tx);
@@ -373,6 +379,9 @@ export async function getAllSessions(): Promise<SessionState[]> {
       messageCount: r.messageCount,
       createdAt: r.createdAt,
       lastActive: r.lastActive,
+      pendingHandshake: !!r.pendingHandshake,
+      outbound: !!r.outbound,
+      usedKeyId: typeof r.usedKeyId === 'number' ? r.usedKeyId : undefined,
     }));
   } catch { return []; }
 }

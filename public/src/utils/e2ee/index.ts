@@ -6,6 +6,7 @@ import {
   toBase64, fromBase64,
   getSession, saveSession, deleteSession,
   getIdentity,
+  getOneTimePreKeys, markOneTimePreKeyUsed,
 } from './storage';
 
 let _sodium: typeof sodium | null = null;
@@ -135,6 +136,9 @@ export class E2EEService {
       messageCount: 0,
       createdAt: Date.now(),
       lastActive: Date.now(),
+      pendingHandshake: true,
+      outbound: true,
+      usedKeyId,
     };
 
     await saveSession(session);
@@ -163,14 +167,12 @@ export class E2EEService {
     const parts = [dh1, dh2, dh3];
 
     if (usedKeyId >= 0) {
-      const { markOneTimePreKeyUsed, getOneTimePreKeys } = await import('./storage');
       const allKeys = await getOneTimePreKeys();
       const usedKey = allKeys.find(k => k.keyId === usedKeyId && !k.used);
-      if (usedKey) {
-        const dh4 = s.crypto_scalarmult(usedKey.privateKey, theirEphemeralPub);
-        parts.push(dh4);
-        await markOneTimePreKeyUsed(usedKeyId);
-      }
+      if (!usedKey) throw new Error('One-time pre-key not found or already used');
+      const dh4 = s.crypto_scalarmult(usedKey.privateKey, theirEphemeralPub);
+      parts.push(dh4);
+      await markOneTimePreKeyUsed(usedKeyId);
     }
 
     const combined = new Uint8Array(parts.reduce((len, p) => len + p.length, 0));
@@ -192,6 +194,9 @@ export class E2EEService {
       messageCount: 0,
       createdAt: Date.now(),
       lastActive: Date.now(),
+      pendingHandshake: true,
+      outbound: false,
+      usedKeyId: usedKeyId >= 0 ? usedKeyId : undefined,
     };
 
     await saveSession(session);
@@ -230,6 +235,7 @@ export class E2EEService {
 
     session.messageCount++;
     session.lastActive = Date.now();
+    session.pendingHandshake = false;
     await saveSession(session);
 
     return {
@@ -276,6 +282,7 @@ export class E2EEService {
     const plaintext = typeof plaintextBytes === 'string' ? plaintextBytes : s.to_string(plaintextBytes);
 
     session.lastActive = Date.now();
+    session.pendingHandshake = false;
     await saveSession(session);
 
     return plaintext;
@@ -288,8 +295,19 @@ export class E2EEService {
   async getFingerprint(theirIdentityKeyB64: string): Promise<string> {
     if (!this.identity) this.identity = await loadOrCreateIdentity();
     const theirPub = fromBase64(theirIdentityKeyB64);
+    const ownPub = this.identity.publicKey;
+    let cmp = 0;
+    for (let i = 0; i < Math.min(ownPub.length, theirPub.length); i++) {
+      if (ownPub[i] !== theirPub[i]) {
+        cmp = ownPub[i] < theirPub[i] ? -1 : 1;
+        break;
+      }
+    }
+    if (cmp === 0) cmp = ownPub.length - theirPub.length;
+    const first = cmp <= 0 ? ownPub : theirPub;
+    const second = cmp <= 0 ? theirPub : ownPub;
     const s = await getSodium();
-    const combined = new Uint8Array([...this.identity.publicKey, ...theirPub]);
+    const combined = new Uint8Array([...first, ...second]);
     const hash = s.crypto_generichash(16, combined, new Uint8Array(0));
     const hex = Array.from(hash).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
     return hex.match(/.{4}/g)!.join(' ');

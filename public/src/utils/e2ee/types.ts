@@ -40,6 +40,9 @@ export interface SessionState {
   messageCount: number;
   createdAt: number;
   lastActive: number;
+  pendingHandshake?: boolean;
+  outbound?: boolean;
+  usedKeyId?: number;
 }
 
 export interface EncryptedPayload {

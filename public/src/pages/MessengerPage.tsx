@@ -516,7 +516,13 @@ export default function MessengerPage() {
           addMessage(msg);
           cacheMessages(curTarget, [...messages, msg]);
           const e2eeFields = await prepareOutgoing(text, curTarget);
-          socket.emit('chat_message', { ...msg, ...e2eeFields });
+          const emitData: Record<string, unknown> = { ...msg, ...e2eeFields };
+          if (e2eeFields.is_encrypted) {
+            emitData.text = '';
+            delete emitData.reply_to;
+            delete emitData.reply_to_id;
+          }
+          socket.emit('chat_message', emitData);
           showToast(res.error || t('Ошибка загрузки TikTok'), true);
         }
       }).catch(async () => {
@@ -525,7 +531,13 @@ export default function MessengerPage() {
         addMessage(msg);
         cacheMessages(curTarget, [...messages, msg]);
         const e2eeFields = await prepareOutgoing(text, curTarget);
-        socket.emit('chat_message', { ...msg, ...e2eeFields });
+        const emitData: Record<string, unknown> = { ...msg, ...e2eeFields };
+        if (e2eeFields.is_encrypted) {
+          emitData.text = '';
+          delete emitData.reply_to;
+          delete emitData.reply_to_id;
+        }
+        socket.emit('chat_message', emitData);
         showToast(t('Ошибка загрузки TikTok'), true);
       });
       setReplyText(null);
@@ -560,7 +572,7 @@ export default function MessengerPage() {
       ...e2eeFields,
     };
 
-    if (replyMsgId) {
+    if (replyMsgId && !e2eeFields.is_encrypted) {
       msgData.reply_to_id = replyMsgId;
       msgData.reply_to = replyText || '';
     }
@@ -2596,7 +2608,11 @@ export default function MessengerPage() {
           return;
         }
         const emitData = { ...msgData, ...e2eeFields };
-        if (e2eeFields.is_encrypted) emitData.text = '';
+        if (e2eeFields.is_encrypted) {
+          emitData.text = '';
+          delete (emitData as Record<string, unknown>).reply_to;
+          delete (emitData as Record<string, unknown>).reply_to_id;
+        }
         socket.emit('chat_message', emitData, (response: unknown) => {
           if (response && typeof response === 'object' && (response as { error?: string }).error) {
             reject(new Error((response as { error: string }).error));

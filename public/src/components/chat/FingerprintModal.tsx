@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Lock } from '../../utils/svg';
 import { e2ee } from '../../utils/e2ee';
-import { getIdentity } from '../../utils/e2ee/storage';
-import { getIdentityPublicKeyBase64 } from '../../utils/e2ee/identity';
+import { getSession, toBase64 } from '../../utils/e2ee/storage';
 import styles from './FingerprintModal.module.css';
 
 interface Props {
@@ -19,20 +18,32 @@ function colorClass(i: number): string {
 export default function FingerprintModal({ contactUsername, contactDisplayName, onClose }: Props) {
   const [fingerprint, setFingerprint] = useState('');
   const [copied, setCopied] = useState(false);
+  const [missing, setMissing] = useState(false);
 
   useEffect(() => {
+    let alive = true;
+    setFingerprint('');
+    setMissing(false);
     (async () => {
       try {
-        const identity = await getIdentity();
-        if (identity) {
-          const fp = await e2ee.getFingerprint(await getIdentityPublicKeyBase64());
-          setFingerprint(fp);
+        const session = await getSession(contactUsername.toLowerCase());
+        if (!alive) return;
+        if (!session) {
+          setMissing(true);
+          return;
         }
+        const fp = await e2ee.getFingerprint(toBase64(session.theirIdentityKey));
+        if (!alive) return;
+        setFingerprint(fp);
       } catch {}
     })();
+    return () => {
+      alive = false;
+    };
   }, [contactUsername]);
 
   const handleCopy = () => {
+    if (!fingerprint) return;
     navigator.clipboard.writeText(fingerprint.replace(/\s/g, ''));
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
@@ -55,7 +66,7 @@ export default function FingerprintModal({ contactUsername, contactDisplayName, 
             <span key={i} className={colorClass(Math.floor(i / 2))}>{g}{i < groups.length - 1 ? '\u00A0' : ''}</span>
           ))}
         </div>
-        <div className={styles.hint}>{copied ? 'Copied!' : 'Tap to copy'}</div>
+        <div className={styles.hint}>{missing ? 'Start a secret chat first' : copied ? 'Copied!' : 'Tap to copy'}</div>
 
         <button className={styles.closeBtn} onClick={onClose}>Close</button>
       </div>

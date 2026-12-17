@@ -39,12 +39,9 @@ router.post('/api/keys/upload', authenticateToken, keyLimiter, async (req, res) 
         const username = req.user.username;
         const { identityKey, signedPreKey, oneTimePreKeys, signingPublicKey } = req.body || {};
 
-        if (!isKeyString(identityKey, 1024) || !signedPreKey || !isKeyString(signedPreKey.publicKey, 1024)
+        if (!isKeyString(identityKey, 1024) || !isKeyString(signingPublicKey, 1024) || !signedPreKey || !isKeyString(signedPreKey.publicKey, 1024)
             || !isKeyString(signedPreKey.signature, 2048)) {
             return res.status(400).json({ error: 'Missing required key fields' });
-        }
-        if (signingPublicKey !== undefined && signingPublicKey !== null && !isKeyString(signingPublicKey, 1024)) {
-            return res.status(400).json({ error: 'Invalid signing key' });
         }
         if (oneTimePreKeys !== undefined && !Array.isArray(oneTimePreKeys)) {
             return res.status(400).json({ error: 'Invalid one-time keys' });
@@ -59,6 +56,25 @@ router.post('/api/keys/upload', authenticateToken, keyLimiter, async (req, res) 
             return res.status(400).json({ error: 'Invalid one-time key' });
         }
 
+        const existing = await PreKey.findOne({ username }).lean();
+        const usedById = new Map();
+        for (const k of (existing && Array.isArray(existing.oneTimePreKeys) ? existing.oneTimePreKeys : [])) {
+            if (k && k.used && Number.isFinite(k.keyId) && typeof k.publicKey === 'string') {
+                usedById.set(k.keyId, k.publicKey);
+            }
+        }
+        const seenIds = new Set();
+        const mergedKeys = [];
+        for (const k of keys) {
+            if (seenIds.has(k.keyId)) continue;
+            seenIds.add(k.keyId);
+            mergedKeys.push({
+                keyId: k.keyId,
+                publicKey: k.publicKey,
+                used: usedById.get(k.keyId) === k.publicKey,
+            });
+        }
+
         await PreKey.findOneAndUpdate(
             { username },
             {
@@ -70,11 +86,7 @@ router.post('/api/keys/upload', authenticateToken, keyLimiter, async (req, res) 
                     publicKey: signedPreKey.publicKey,
                     signature: signedPreKey.signature,
                 },
-                oneTimePreKeys: keys.map((k) => ({
-                    keyId: k.keyId,
-                    publicKey: k.publicKey,
-                    used: false,
-                })),
+                oneTimePreKeys: mergedKeys,
                 version: 1,
                 updatedAt: new Date(),
             },
